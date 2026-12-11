@@ -1,8 +1,7 @@
-// cage-web serves the read-only browser console for a local Cage workload.
+// cage-web serves the browser console for a local Cage workload.
 package main
 
 import (
-	"context"
 	"crypto/tls"
 	"encoding/hex"
 	"errors"
@@ -13,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -27,8 +27,10 @@ func main() {
 	cert := flag.String("tls-cert", "", "PEM certificate chain")
 	privateKey := flag.String("tls-key", "", "private PEM key file")
 	accessKey := flag.String("access-key-file", "", "private file containing a random 64-character hex access key")
+	webDir := flag.String("web-dir", "", "directory built by npm --prefix ui run build:web")
 	flag.Parse()
-	if !filepath.IsAbs(*config) || *authority == "" || *cert == "" || *privateKey == "" || *accessKey == "" || flag.NArg() != 0 {
+	*authority = strings.ToLower(*authority)
+	if !filepath.IsAbs(*config) || !regexp.MustCompile(`^[a-zA-Z0-9.:[\]-]+$`).MatchString(*authority) || *cert == "" || *privateKey == "" || *accessKey == "" || *webDir == "" || flag.NArg() != 0 {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -43,15 +45,25 @@ func main() {
 		log.Fatal(err)
 	}
 
+	root, err := os.OpenRoot(*webDir)
+	if err != nil {
+		log.Fatal("could not open web asset directory")
+	}
+	defer root.Close()
+	for _, page := range []string{"web-app.html", "web-login.html"} {
+		info, err := root.Stat(page)
+		if err != nil || !info.Mode().IsRegular() {
+			log.Fatal("web assets missing; run npm --prefix ui run build:web")
+		}
+	}
+
 	server := &http.Server{
-		Addr: *listen,
-		Handler: statusHandler(*authority, key, func(ctx context.Context) (workbench.WebStatus, error) {
-			return workbench.ReadWebStatus(ctx, *config)
-		}),
+		Addr:              *listen,
+		Handler:           webHandler(*authority, key, 12*time.Hour, workbench.WebBackend{ConfigPath: *config}, root.FS()),
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      20 * time.Second,
+		WriteTimeout:      55 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}

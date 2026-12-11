@@ -24,6 +24,7 @@ export function openTerminalStream({
   connection,
   ready,
   ended,
+  requireReplay = false,
 }) {
   let link = null,
     visible = false,
@@ -147,6 +148,7 @@ export function openTerminalStream({
       if (link !== current) return;
       connection(true, false);
       // Legacy services can have no history and wait for the first keystroke.
+      if (requireReplay) return;
       if (!seen) ready();
       else if (!cursor) {
         initializeLegacy();
@@ -198,6 +200,10 @@ export function openTerminalStream({
         }
         return;
       }
+      if (requireReplay && !current.modern) {
+        drop(false);
+        return;
+      }
       initializeLegacy();
       const bytes = new Uint8Array(event.data);
       const historical = current.modern
@@ -217,7 +223,7 @@ export function openTerminalStream({
       }
       pump();
     };
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (link !== current) return;
       if (!current.completed && !ended()) {
         link = null;
@@ -225,18 +231,25 @@ export function openTerminalStream({
         outstanding = 0;
         drain = 0;
       }
-      connection(false, false);
+      connection(false, false, event?.code);
       pump(); // A completed PTY may close before its final frame is painted.
     };
   }
+  const canSend = () => open() && (link.ready || (!requireReplay && !seen));
   return {
     get readyState() {
-      return open() && (link.ready || !seen)
+      return canSend()
         ? WebSocket.OPEN
         : WebSocket.CLOSED;
     },
     send(data) {
-      if (open() && (link.ready || !seen)) link.ws.send(data);
+      if (!canSend()) return false;
+      if (requireReplay && link.ws.bufferedAmount > 256 << 10) {
+        drop(true);
+        return false;
+      }
+      link.ws.send(data);
+      return true;
     },
     setVisible(value) {
       if (value === visible) return;

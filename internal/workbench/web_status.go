@@ -11,47 +11,49 @@ import (
 // WebStatus is the read-only projection used by the standalone web client.
 // Controller credentials, account details and job contents stay on the host.
 type WebStatus struct {
-	Version          string
-	Runtime          string
-	AccountExists    bool
-	AccountLocked    bool
-	Running          bool
-	EnvironmentReady *bool
-	NetworkOpen      *bool
-	NetworkPaused    bool
+	Version          string `json:"version"`
+	Runtime          string `json:"runtime"`
+	AccountExists    bool   `json:"account_exists"`
+	AccountLocked    bool   `json:"account_locked"`
+	Running          bool   `json:"running"`
+	EnvironmentReady *bool  `json:"ready"`
+	NetworkOpen      *bool  `json:"network_open"`
+	NetworkPaused    bool   `json:"network_paused"`
 }
 
-// ReadWebStatus opens a normal local controller session against an existing
+// openWebController establishes a normal local session against an existing
 // workload. It neither starts the workload nor requests trusted desktop access.
-func ReadWebStatus(ctx context.Context, configPath string) (WebStatus, error) {
-	var view WebStatus
+func openWebController(ctx context.Context, configPath string) (*controllerClient, RemoteEntry, error) {
+	var manifest RemoteEntry
 	controller, err := connectController(filepath.Dir(configPath))
 	if err != nil {
-		return view, err
+		return nil, manifest, err
 	}
-	defer controller.close()
 	entry, err := url.Parse(controller.launch.URL)
 	if err != nil {
-		return view, err
+		controller.close()
+		return nil, manifest, err
 	}
-	status, err := controller.callContext(ctx, http.MethodPost, "/api/session", map[string]string{"token": entry.Fragment}, nil)
-	if err != nil || status != http.StatusOK {
-		return view, errors.New("could not establish a local Cage session")
+	if err = controller.webCall(ctx, http.MethodPost, "/api/session", map[string]string{"token": entry.Fragment}, nil); err != nil {
+		controller.close()
+		return nil, manifest, err
 	}
-	var manifest RemoteEntry
-	status, err = controller.callContext(ctx, http.MethodGet, "/api/remote/manifest", nil, &manifest)
-	if err != nil || status != http.StatusOK || manifest.APIProtocol != remoteAPIProtocol || !remoteInstanceID.MatchString(manifest.InstanceID) {
-		return view, errors.New("Cage workload manifest unavailable")
+	err = controller.webCall(ctx, http.MethodGet, "/api/remote/manifest", nil, &manifest)
+	if err != nil || manifest.APIProtocol != remoteAPIProtocol || !remoteInstanceID.MatchString(manifest.InstanceID) {
+		controller.close()
+		return nil, manifest, errors.New("Cage workload manifest unavailable")
 	}
-	view.Version = manifest.Version
-	view.Runtime = manifest.Runtime
+	return controller, manifest, nil
+}
 
+func (controller *controllerClient) webStatus(ctx context.Context, manifest RemoteEntry) (WebStatus, error) {
+	view := WebStatus{Version: manifest.Version, Runtime: manifest.Runtime}
 	var account struct {
 		Exists            bool `json:"exists"`
 		Unlocked          bool `json:"unlocked"`
 		BackgroundRunning bool `json:"background_running"`
 	}
-	status, err = controller.callContext(ctx, http.MethodGet, "/api/account", nil, &account)
+	status, err := controller.callContext(ctx, http.MethodGet, "/api/account", nil, &account)
 	if err != nil || status != http.StatusOK {
 		return view, errors.New("Cage account status unavailable")
 	}

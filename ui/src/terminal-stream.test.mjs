@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { openTerminalStream } from "./terminal-stream.mjs";
 
-function fixture(t, pendingControl = () => false) {
+function fixture(t, pendingControl = () => false, requireReplay = false) {
   const sockets = [],
     written = [],
     pending = [],
@@ -42,6 +42,7 @@ function fixture(t, pendingControl = () => false) {
   const view = openTerminalStream({
     url: () => "ws://localhost/api/terminals/id/stream?connection=local",
     pendingControl,
+    requireReplay,
     write(data, history, done) {
       written.push({ bytes: Buffer.from(data), history });
       pending.push(done);
@@ -239,4 +240,23 @@ test("an overflow marks the gap, while an older server's replay is treated as fr
     ],
   );
   f.view.close();
+});
+
+test("web input waits for replay and drops a socket with an oversized send queue", (t) => {
+  const f = fixture(t, undefined, true);
+  f.view.setVisible(true);
+  const socket = f.sockets[0];
+  socket.open();
+  assert.equal(f.readyCount(), 0);
+  assert.equal(f.view.send(JSON.stringify({ type: "input", data: "early" })), false);
+  socket.message({ type: "replay", start: 0, end: 3, generation: "current", lease: "view" });
+  socket.message(new Uint8Array([0x61, 0x62, 0x63]));
+  assert.equal(f.view.readyState, WebSocket.CLOSED);
+  f.flush();
+  assert.equal(f.view.readyState, WebSocket.OPEN);
+  assert.deepEqual(socket.sent, [{ type: "caught-up" }]);
+  socket.bufferedAmount = (256 << 10) + 1;
+  assert.equal(f.view.send(JSON.stringify({ type: "input", data: "congested" })), false);
+  assert.deepEqual(socket.sent.at(-1), { type: "pause", position: 3 });
+  assert.equal(socket.readyState, WebSocket.CLOSED);
 });

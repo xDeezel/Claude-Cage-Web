@@ -866,6 +866,10 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if requestInitiator(r) == jobInitiatorSetup {
 		s.touchDesktopOnboarding()
 	}
+	if r.URL.Query().Get("view") == "web-terminals" {
+		s.webTerminalCatalog(w)
+		return
+	}
 	if r.URL.Query().Get("view") == "runtime" {
 		running := s.vmRunning()
 		s.mu.Lock()

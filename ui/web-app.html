@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>Терминалы · Claude Cage Web</title>
+  <script type="module" src="/src/web/app.js"></script>
+</head>
+<body>
+  <div class="workspace" id="workspace">
+    <aside class="navigation" aria-label="Управление терминалами">
+      <header class="brand">
+        <h1>Claude Cage Web</h1>
+        <p id="cage-status" aria-live="polite">Подключение к Cage…</p>
+        <p id="cage-details"></p>
+        <p id="claude-status"></p>
+      </header>
+      <form id="new-terminal">
+        <label for="project">Рабочий проект</label>
+        <select id="project" required disabled></select>
+        <label for="kind">Тип терминала</label>
+        <select id="kind">
+          <option value="claude">Claude Code</option>
+          <option value="shell">Shell</option>
+        </select>
+        <button id="create" class="primary" disabled>Новый терминал</button>
+      </form>
+      <section class="terminal-list">
+        <h2>Терминалы</h2>
+        <ul id="terminals"></ul>
+      </section>
+      <div class="session-actions">
+        <button id="logout" type="button">Выйти</button>
+        <button id="revoke-all" type="button">Выйти на всех устройствах</button>
+      </div>
+    </aside>
+    <main class="console">
+      <div id="empty" class="empty">
+        <p>Выберите существующий терминал или создайте новый в рабочем проекте.</p>
+      </div>
+      <section id="terminal-panel" class="terminal-panel" aria-label="Интерактивный терминал" hidden>
+        <header class="terminal-header">
+          <button id="back" class="mobile-back" type="button">Список</button>
+          <div class="terminal-heading">
+            <h2 id="terminal-title"></h2>
+            <p id="connection" aria-live="polite"></p>
+          </div>
+          <button id="reconnect" type="button">Переподключить</button>
+          <button id="close" class="danger" type="button">Закрыть</button>
+        </header>
+        <div id="screen"></div>
+        <div class="keyboard" aria-label="Клавиши терминала">
+          <button type="button" data-key="esc">Esc</button>
+          <button type="button" data-key="tab">Tab</button>
+          <button type="button" data-key="up" aria-label="Стрелка вверх">↑</button>
+          <button type="button" data-key="down" aria-label="Стрелка вниз">↓</button>
+          <button type="button" data-key="interrupt" aria-label="Прервать выполнение с Ctrl+C">Ctrl+C</button>
+        </div>
+      </section>
+    </main>
+    <p id="notice" role="status" hidden></p>
+  </div>
+</body>
+</html>
