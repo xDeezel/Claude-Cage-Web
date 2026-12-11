@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Состояние клетки · Claude Cage Web</title>
+  <link rel="stylesheet" href="/status.css">
+</head>
+<body>
+  <main>
+    <header>
+      <p class="product">Claude Cage Web</p>
+      <h1>Состояние клетки</h1>
+    </header>
+    {{if .Unavailable}}
+      <p class="notice" role="status">Не удалось прочитать состояние Cage. Проверьте службу на сервере и обновите страницу.</p>
+    {{else}}
+      <dl>
+        <div><dt>Клетка</dt><dd>{{.Environment}}</dd></div>
+        <div><dt>Учётная запись Cage</dt><dd>{{.Account}}</dd></div>
+        <div><dt>Исходящая сеть</dt><dd>{{.Egress}}</dd></div>
+        {{with .Readiness}}
+        <div><dt>Окружение</dt><dd>{{.}}</dd></div>
+        {{end}}
+        <div><dt>Среда выполнения</dt><dd>{{.Status.Runtime}}</dd></div>
+        <div><dt>Версия Cage</dt><dd>{{.Status.Version}}</dd></div>
+      </dl>
+    {{end}}
+    <a class="refresh" href="/">Обновить состояние</a>
+  </main>
+</body>
+</html>
