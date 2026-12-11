@@ -615,6 +615,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/terminals/{id}/login-link", s.terminalLoginLink)
 	mux.HandleFunc("POST /api/terminals/{id}/metadata", s.terminalSessionMetadata)
 	mux.HandleFunc("GET /api/terminals/{id}/stream", s.terminalStream)
+	mux.HandleFunc("GET /api/web-terminals/{id}/stream", s.streamWebTerminal)
+	mux.HandleFunc("DELETE /api/web-terminals/{id}", s.closeWebTerminal)
 	web, _ := fs.Sub(assets, "web")
 	mux.Handle("GET /", http.FileServer(http.FS(web)))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -698,6 +700,11 @@ func (s *Server) handler() http.Handler {
 			}
 			if s.clientOnly || s.desktopEntry {
 				http.Error(w, "请连接运行 Cage 环境的主机", http.StatusConflict)
+				return
+			}
+		} else if strings.HasPrefix(r.URL.Path, "/api/web-terminals/") {
+			if s.desktopEntry || s.clientOnly {
+				http.NotFound(w, r)
 				return
 			}
 		} else if s.routeRemote(w, r) {

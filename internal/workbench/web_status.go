@@ -25,7 +25,7 @@ type WebStatus struct {
 // workload. It neither starts the workload nor requests trusted desktop access.
 func openWebController(ctx context.Context, configPath string) (*controllerClient, RemoteEntry, error) {
 	var manifest RemoteEntry
-	controller, err := connectController(filepath.Dir(configPath))
+	controller, err := connectControllerContext(ctx, filepath.Dir(configPath))
 	if err != nil {
 		return nil, manifest, err
 	}

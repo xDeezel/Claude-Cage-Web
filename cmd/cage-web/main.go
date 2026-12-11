@@ -57,9 +57,15 @@ func main() {
 		}
 	}
 
-	server := &http.Server{
-		Addr:              *listen,
-		Handler:           webHandler(*authority, key, 12*time.Hour, workbench.WebBackend{ConfigPath: *config}, root.FS()),
+	server := newWebServer(*listen, webHandler(*authority, key, 12*time.Hour, workbench.WebBackend{ConfigPath: *config}, root.FS()))
+	log.Printf("Starting Cage Web on %s", *listen)
+	log.Fatal(server.ListenAndServeTLS(*cert, *privateKey))
+}
+
+func newWebServer(address string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              address,
+		Handler:           handler,
 		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS12},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -67,8 +73,6 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
-	log.Printf("Starting Cage Web on %s", *listen)
-	log.Fatal(server.ListenAndServeTLS(*cert, *privateKey))
 }
 
 func readAccessKey(path string) (string, error) {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -69,7 +70,7 @@ func (s *Server) webTerminalCatalog(w http.ResponseWriter) {
 		if isClientMountPath(path) {
 			continue
 		}
-		if workspace, err := s.projectWorkspace(path); err == nil && workspace == path {
+		if workspace, err := validateWorkspace(path, s.profile); err == nil && workspace == path {
 			catalog.Paths = append(catalog.Paths, workspace)
 		}
 	}
@@ -192,37 +193,65 @@ func (b WebBackend) CreateTerminal(ctx context.Context, project, kind string) (W
 	return WebTerminal{}, WebOperationError(http.StatusForbidden)
 }
 
-func (c *controllerClient) webTerminalPath(ctx context.Context, id string) (string, error) {
+// These routes are controller-side operation boundaries. Resolve the current
+// terminal once and keep that reference, even if a login handoff reuses its ID.
+func (s *Server) authorizedWebTerminal(id string) *terminalSession {
 	if !webTerminalID.MatchString(id) {
-		return "", WebOperationError(http.StatusNotFound)
+		return nil
 	}
-	catalog, err := c.webCatalog(ctx)
-	if err != nil {
-		return "", err
+	session := s.terminals.get(id)
+	if session == nil {
+		return nil
 	}
-	terminals, err := c.webTerminals(ctx, catalog)
-	if err != nil {
-		return "", err
+	session.mu.Lock()
+	workspace, kind, hostInput := session.workspace, session.kind, session.hostInput
+	session.mu.Unlock()
+	if hostInput || (kind != "" && kind != "shell" && kind != "claude") ||
+		workspace == "" || isClientMountPath(workspace) {
+		return nil
 	}
-	for _, terminal := range terminals {
-		if terminal.ID == id {
-			return "/api/terminals/" + id, nil
-		}
+	if current, err := s.projectWorkspace(workspace); err != nil || current != workspace {
+		return nil
 	}
-	return "", WebOperationError(http.StatusNotFound)
+	return session
+}
+
+func (s *Server) streamWebTerminal(w http.ResponseWriter, r *http.Request) {
+	s.streamTerminalSession(w, r, s.authorizedWebTerminal(r.PathValue("id")))
+}
+
+func (s *Server) closeWebTerminal(w http.ResponseWriter, r *http.Request) {
+	// Serialize the grant check and archive against project changes and
+	// terminal replacement. Do not retain the operation lock for streams.
+	if !s.op.TryLock() {
+		http.Error(w, "Cage operation in progress", http.StatusConflict)
+		return
+	}
+	defer s.op.Unlock()
+	terminal := s.authorizedWebTerminal(r.PathValue("id"))
+	if terminal == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Context().Err() != nil {
+		http.Error(w, "Request canceled", http.StatusRequestTimeout)
+		return
+	}
+	s.closeTerminalSession(w, terminal, func(id string) error {
+		return s.setSessionArchivedLocked(id, true, nil)
+	})
 }
 
 func (b WebBackend) CloseTerminal(ctx context.Context, id string) error {
+	if !webTerminalID.MatchString(id) {
+		return WebOperationError(http.StatusNotFound)
+	}
 	c, _, err := openWebController(ctx, b.ConfigPath)
 	if err != nil {
 		return err
 	}
 	defer c.close()
-	path, err := c.webTerminalPath(ctx, id)
-	if err != nil {
-		return err
-	}
-	return c.webCall(ctx, http.MethodDelete, path, nil, nil)
+	return c.webCall(ctx, http.MethodDelete, "/api/web-terminals/"+id, nil, nil)
 }
 
 type WebReplayCursor struct {
@@ -232,15 +261,14 @@ type WebReplayCursor struct {
 }
 
 func (b WebBackend) OpenTerminal(ctx context.Context, id string, cursor WebReplayCursor) (*websocket.Conn, error) {
+	if !webTerminalID.MatchString(id) {
+		return nil, WebOperationError(http.StatusNotFound)
+	}
 	c, _, err := openWebController(ctx, b.ConfigPath)
 	if err != nil {
 		return nil, err
 	}
 	defer c.close()
-	path, err := c.webTerminalPath(ctx, id)
-	if err != nil {
-		return nil, err
-	}
 	query := url.Values{"replay": {"1"}}
 	if cursor.After != "" {
 		query.Set("after", cursor.After)
@@ -255,8 +283,24 @@ func (b WebBackend) OpenTerminal(ctx context.Context, id string, cursor WebRepla
 	for _, cookie := range c.client.Jar.Cookies(origin) {
 		headers.Add("Cookie", cookie.String())
 	}
-	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
-	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+path+"/stream?"+query.Encode(), headers)
+	// Gorilla bounds the handshake with a deadline. Close the transport on
+	// cancellation as well, even after TCP dial has completed.
+	var stopHandshake func() bool
+	dialer := websocket.Dialer{
+		HandshakeTimeout: 5 * time.Second,
+		NetDialContext: func(dialContext context.Context, network, address string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(dialContext, network, address)
+			if err == nil {
+				stopHandshake = context.AfterFunc(ctx, func() { _ = conn.Close() })
+			}
+			return conn, err
+		},
+	}
+	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+"/api/web-terminals/"+id+"/stream?"+query.Encode(), headers)
+	if stopHandshake != nil && !stopHandshake() && ws != nil {
+		_ = ws.Close()
+		return nil, context.Canceled
+	}
 	if err != nil && response != nil {
 		response.Body.Close()
 		return nil, WebOperationError(response.StatusCode)

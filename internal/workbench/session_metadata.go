@@ -76,6 +76,11 @@ func (s *Server) setSessionArchived(id string, archived bool, requestContext con
 	// wait for background network probes instead of rejecting the user's click.
 	s.op.Lock()
 	defer s.op.Unlock()
+	return s.setSessionArchivedLocked(id, archived, requestContext)
+}
+
+// The caller holds s.op across authorization and archive.
+func (s *Server) setSessionArchivedLocked(id string, archived bool, requestContext context.Context) error {
 	if requestContext != nil && requestContext.Err() != nil {
 		return requestContext.Err()
 	}

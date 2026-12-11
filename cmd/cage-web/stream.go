@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Lee-xeo/Claude-Cage/internal/workbench"
@@ -21,7 +22,10 @@ const (
 	closeCageLocked   = 4423
 )
 
-var errTakenOver = errors.New("terminal taken over")
+var (
+	errTakenOver     = errors.New("terminal taken over")
+	errTerminalFrame = errors.New("invalid terminal message")
+)
 
 type terminalControl struct {
 	cancel context.CancelCauseFunc
@@ -35,6 +39,10 @@ type terminalControls struct {
 
 func (c *terminalControls) claim(ctx context.Context, id string, takeover bool) (context.Context, func(), bool) {
 	c.mu.Lock()
+	if ctx.Err() != nil {
+		c.mu.Unlock()
+		return nil, nil, false
+	}
 	previous := c.active[id]
 	if previous != nil && takeover {
 		previous.cancel(errTakenOver)
@@ -96,63 +104,101 @@ func (a *application) stream(w http.ResponseWriter, r *http.Request, _ string, s
 	if err != nil {
 		return
 	}
-	defer browser.Close()
-	ctx, release, acquired := a.controls.claim(r.Context(), id, query.Get("takeover") == "1")
+	// Read before claiming or dialing so a vanished browser cancels pending
+	// work, including a takeover waiting for the previous owner to drain.
+	ctx, cancelBrowser := context.WithCancelCause(r.Context())
+	var destination atomic.Pointer[terminalDestination]
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		cancelBrowser(readTerminalBrowser(browser, &destination))
+	}()
+	var release func()
+	defer func() {
+		cancelBrowser(nil)
+		_ = browser.Close()
+		<-readerDone
+		if release != nil {
+			release()
+		}
+	}()
+	control, relinquish, acquired := a.controls.claim(ctx, id, query.Get("takeover") == "1")
 	if !acquired {
-		writeClose(browser, closeOccupied, "Terminal already controlled")
+		writeStreamClose(browser, ctx, session.ctx, closeOccupied)
 		return
 	}
-	defer release()
-	dialCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	release = relinquish
+	dialCtx, cancel := context.WithTimeout(control, 15*time.Second)
 	upstream, err := a.backend.OpenTerminal(dialCtx, id, cursor)
 	cancel()
 	if err != nil {
 		code := closeUnavailable
-		switch {
-		case session.ctx.Err() != nil:
-			code = closeUnauthorized
-		case errors.Is(context.Cause(ctx), errTakenOver):
-			code = closeOccupied
-		case backendStatus(err) == http.StatusLocked:
+		if backendStatus(err) == http.StatusLocked {
 			code = closeCageLocked
 		}
-		writeClose(browser, code, "Terminal connection unavailable")
+		writeStreamClose(browser, control, session.ctx, code)
 		return
 	}
-	relayTerminal(ctx, session.ctx, browser, upstream)
+	destination.Store(&terminalDestination{control, session.ctx, upstream})
+	relayTerminal(control, session.ctx, browser, upstream)
+}
+
+type terminalDestination struct {
+	ctx     context.Context
+	session context.Context
+	ws      *websocket.Conn
 }
 
 func writeClose(ws *websocket.Conn, code int, message string) {
 	_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, message), time.Now().Add(time.Second))
 }
 
-func relayTerminal(ctx, session context.Context, browser, upstream *websocket.Conn) {
+func writeStreamClose(browser *websocket.Conn, ctx, session context.Context, fallback int) {
+	switch {
+	case session.Err() != nil:
+		writeClose(browser, closeUnauthorized, "Session ended")
+	case errors.Is(context.Cause(ctx), errTakenOver):
+		writeClose(browser, closeOccupied, "Terminal control moved")
+	case errors.Is(context.Cause(ctx), errTerminalFrame):
+		writeClose(browser, websocket.ClosePolicyViolation, "Invalid terminal message")
+	default:
+		writeClose(browser, fallback, "")
+	}
+}
+
+func readTerminalBrowser(browser *websocket.Conn, destination *atomic.Pointer[terminalDestination]) error {
 	browser.SetReadLimit(256 << 10)
-	upstream.SetReadLimit(8 << 20)
 	_ = browser.SetReadDeadline(time.Now().Add(50 * time.Second))
 	browser.SetPongHandler(func(string) error {
 		return browser.SetReadDeadline(time.Now().Add(50 * time.Second))
 	})
-	done := make(chan struct{}, 2)
-	go func() {
-		defer func() { done <- struct{}{} }()
-		for {
-			kind, data, err := browser.ReadMessage()
-			if err != nil || ctx.Err() != nil {
-				return
-			}
-			if kind != websocket.TextMessage || !terminalInput(data) {
-				writeClose(browser, websocket.ClosePolicyViolation, "Invalid terminal message")
-				return
-			}
-			_ = upstream.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if upstream.WriteMessage(websocket.TextMessage, data) != nil {
-				return
-			}
+	for {
+		kind, data, err := browser.ReadMessage()
+		if err != nil {
+			return err
 		}
-	}()
+		target := destination.Load()
+		if target == nil || kind != websocket.TextMessage || !terminalInput(data) {
+			return errTerminalFrame
+		}
+		if err := target.session.Err(); err != nil {
+			return err
+		}
+		if err := target.ctx.Err(); err != nil {
+			return err
+		}
+		_ = target.ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		if err := target.ws.WriteMessage(websocket.TextMessage, data); err != nil {
+			return err
+		}
+	}
+}
+
+func relayTerminal(ctx, session context.Context, browser, upstream *websocket.Conn) {
+	upstream.SetReadLimit(8 << 20)
+	done := make(chan struct{})
 	go func() {
-		defer func() { done <- struct{}{} }()
+		defer close(done)
 		for {
 			kind, data, err := upstream.ReadMessage()
 			if err != nil || ctx.Err() != nil {
@@ -164,31 +210,20 @@ func relayTerminal(ctx, session context.Context, browser, upstream *websocket.Co
 			}
 		}
 	}()
-	ticker := time.NewTicker(20 * time.Second)
-	defer ticker.Stop()
-	finished := 0
 	defer func() {
 		_ = upstream.Close()
 		_ = browser.Close()
-		for ; finished < 2; finished++ {
-			<-done
-		}
+		<-done
 	}()
+	ticker := time.NewTicker(20 * time.Second)
+	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			switch {
-			case session.Err() != nil:
-				writeClose(browser, closeUnauthorized, "Session ended")
-			case errors.Is(context.Cause(ctx), errTakenOver):
-				writeClose(browser, closeOccupied, "Terminal control moved")
-			default:
-				writeClose(browser, websocket.CloseGoingAway, "Connection ended")
-			}
+			writeStreamClose(browser, ctx, session, websocket.CloseGoingAway)
 			return
 		case <-done:
-			finished++
-			writeClose(browser, websocket.CloseNormalClosure, "")
+			writeStreamClose(browser, ctx, session, websocket.CloseNormalClosure)
 			return
 		case <-ticker.C:
 			if browser.WriteControl(websocket.PingMessage, nil, time.Now().Add(time.Second)) != nil {

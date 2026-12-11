@@ -264,21 +264,27 @@ func (m *terminalManager) existingProfileLogin(selection claudeSelection, login 
 }
 
 func (m *terminalManager) remove(id string) {
+	m.removeSession(id, nil)
+}
+
+func (m *terminalManager) removeSession(id string, expected *terminalSession) {
 	m.mu.Lock()
 	session := m.sessions[id]
-	if session != nil {
-		session.mu.Lock()
-		session.dismissed = true
-		session.mu.Unlock()
+	if session == nil || (expected != nil && session != expected) {
+		m.mu.Unlock()
+		return
+	}
+	session.mu.Lock()
+	session.dismissed = true
+	session.mu.Unlock()
+	m.mu.Unlock()
+	// Keep its Claude account reserved until the old PTY has exited.
+	session.close()
+	m.mu.Lock()
+	if m.sessions[id] == session {
+		delete(m.sessions, id)
 	}
 	m.mu.Unlock()
-	if session != nil {
-		// Keep its Claude account reserved until the old PTY has exited.
-		session.close()
-		m.mu.Lock()
-		delete(m.sessions, id)
-		m.mu.Unlock()
-	}
 }
 
 // closeAll keeps ended sessions visible until removed or evicted and permits

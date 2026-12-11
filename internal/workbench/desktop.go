@@ -90,6 +90,13 @@ func openController(profile string) (*controllerClient, error) {
 }
 
 func connectController(profile string) (*controllerClient, error) {
+	return connectControllerContext(context.Background(), profile)
+}
+
+func connectControllerContext(ctx context.Context, profile string) (*controllerClient, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if controllerLockFree(profile) {
 		return nil, errControllerUnavailable
 	}
@@ -101,7 +108,7 @@ func connectController(profile string) (*controllerClient, error) {
 		return nil, err
 	}
 	record := c.record
-	status, err := c.call("POST", "/api/launch", map[string]string{"token": record.Token}, &c.launch)
+	status, err := c.callContext(ctx, "POST", "/api/launch", map[string]string{"token": record.Token}, &c.launch)
 	if err != nil {
 		c.close()
 		var networkError *url.Error

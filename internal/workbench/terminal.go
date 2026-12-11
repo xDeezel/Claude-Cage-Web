@@ -37,24 +37,32 @@ func (s *Server) newTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) closeTerminal(w http.ResponseWriter, r *http.Request) {
-	if terminal := s.terminals.get(r.PathValue("id")); terminal != nil && !terminal.ended() {
-		if id, _ := terminal.summary()["cli_session_id"].(string); id != "" {
-			if err := s.setSessionArchived(id, true, nil); errors.Is(err, os.ErrNotExist) {
-				s.terminals.remove(terminal.id)
-			} else if err != nil {
+	s.closeTerminalSession(w, s.terminals.get(r.PathValue("id")), func(id string) error {
+		return s.setSessionArchived(id, true, nil)
+	})
+}
+
+func (s *Server) closeTerminalSession(w http.ResponseWriter, terminal *terminalSession, archive func(string) error) {
+	if terminal != nil {
+		if id, _ := terminal.summary()["cli_session_id"].(string); id != "" && !terminal.ended() {
+			if err := archive(id); err != nil && !errors.Is(err, os.ErrNotExist) {
 				requestError(w, err)
 				return
+			} else if err == nil {
+				jsonReply(w, map[string]bool{"ok": true})
+				return
 			}
-			jsonReply(w, map[string]bool{"ok": true})
-			return
 		}
+		s.terminals.removeSession(terminal.id, terminal)
 	}
-	s.terminals.remove(r.PathValue("id"))
 	jsonReply(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
-	session := s.terminals.get(r.PathValue("id"))
+	s.streamTerminalSession(w, r, s.terminals.get(r.PathValue("id")))
+}
+
+func (s *Server) streamTerminalSession(w http.ResponseWriter, r *http.Request, session *terminalSession) {
 	if session == nil {
 		http.NotFound(w, r)
 		return

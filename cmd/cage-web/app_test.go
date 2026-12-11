@@ -143,15 +143,21 @@ type webFixture struct {
 func startWebTest(t *testing.T, ttl time.Duration) webFixture {
 	t.Helper()
 	terminal := newTerminalFixture(t)
+	return webFixture{startWebBackend(t, ttl, terminal), terminal}
+}
+
+func startWebBackend(t *testing.T, ttl time.Duration, backend backend) *httptest.Server {
+	t.Helper()
 	files := fstest.MapFS{
 		"web-app.html":   {Data: []byte("app")},
 		"web-login.html": {Data: []byte("login")},
 	}
 	server := httptest.NewUnstartedServer(nil)
-	server.Config.Handler = webHandler(server.Listener.Addr().String(), testKey, ttl, terminal, files)
+	address := server.Listener.Addr().String()
+	server.Config = newWebServer(address, webHandler(address, testKey, ttl, backend, files))
 	server.StartTLS()
 	t.Cleanup(server.Close)
-	return webFixture{server, terminal}
+	return server
 }
 
 func (f webFixture) client(t *testing.T) *http.Client {
@@ -371,5 +377,31 @@ func TestWebRevocationAndExpiryCloseSockets(t *testing.T) {
 				t.Fatal("web session shutdown terminated PTY")
 			}
 		})
+	}
+}
+
+func TestWebRevokedCookieAndOldCSRFStayInvalid(t *testing.T) {
+	f := startWebTest(t, time.Hour)
+	owner, other := f.client(t), f.client(t)
+	oldCSRF := f.login(t, owner)
+	f.login(t, other)
+	address := mustRequest(t, f.URL).URL
+	savedCookie := owner.Jar.Cookies(address)
+	f.call(t, owner, "POST", "/api/logout", `{}`, f.URL, oldCSRF, 204)
+	f.call(t, other, "GET", "/api/session", "", "", "", 200)
+	owner.Jar.SetCookies(address, savedCookie)
+	f.call(t, owner, "GET", "/api/session", "", "", "", 401)
+	f.login(t, owner)
+	f.call(t, owner, "POST", "/api/logout", `{"all":true}`, f.URL, oldCSRF, 403)
+	f.call(t, other, "GET", "/api/session", "", "", "", 200)
+}
+
+func TestWebForwardedHTTPIsStillRejected(t *testing.T) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest(http.MethodGet, "http://cage.test/", nil)
+	r.Header.Set("X-Forwarded-Proto", "https")
+	webHandler("cage.test", testKey, time.Hour, nil, fstest.MapFS{}).ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("forwarded header changed TLS validation: %d", w.Code)
 	}
 }

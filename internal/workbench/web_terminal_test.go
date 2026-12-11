@@ -31,6 +31,13 @@ func TestWebBackendUsesControllerProjectGrantsAndPTY(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hostTerminal, err := s.terminals.start(terminalChildCommand("echo"), project, "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostTerminal.mu.Lock()
+	hostTerminal.hostInput = true
+	hostTerminal.mu.Unlock()
 	backend := WebBackend{ConfigPath: s.configPath}
 	ctx := t.Context()
 	view, err := backend.Dashboard(ctx)
@@ -56,6 +63,12 @@ func TestWebBackendUsesControllerProjectGrantsAndPTY(t *testing.T) {
 	_, err = backend.OpenTerminal(ctx, excluded.id, WebReplayCursor{})
 	assertRefused(err, http.StatusNotFound)
 	assertRefused(backend.CloseTerminal(ctx, excluded.id), http.StatusNotFound)
+	_, err = backend.OpenTerminal(ctx, hostTerminal.id, WebReplayCursor{})
+	assertRefused(err, http.StatusNotFound)
+	assertRefused(backend.CloseTerminal(ctx, hostTerminal.id), http.StatusNotFound)
+	if hostTerminal.ended() {
+		t.Fatal("web operation closed a host-input terminal")
+	}
 	if excluded.ended() {
 		t.Fatal("a terminal outside the set of grants was closed")
 	}

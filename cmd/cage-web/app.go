@@ -89,6 +89,10 @@ func (a *application) authorized(write bool, handler func(http.ResponseWriter, *
 		stop := context.AfterFunc(session.ctx, cancel)
 		defer stop()
 		defer cancel()
+		if session.ctx.Err() != nil {
+			http.Error(w, "Authentication required", http.StatusUnauthorized)
+			return
+		}
 		handler(w, r.WithContext(ctx), id, session)
 	}
 }
@@ -148,7 +152,10 @@ func (a *application) logout(w http.ResponseWriter, r *http.Request, id string, 
 	if !decodeJSON(w, r, &input) {
 		return
 	}
-	a.auth.revoke(id, input.All)
+	if !a.auth.revoke(id, input.All) {
+		http.Error(w, "Authentication required", http.StatusUnauthorized)
+		return
+	}
 	setSessionCookie(w, "", 0)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -164,7 +171,7 @@ func (a *application) dashboard(w http.ResponseWriter, r *http.Request, _ string
 	writeJSON(w, view)
 }
 
-func (a *application) createTerminal(w http.ResponseWriter, r *http.Request, _ string, _ *webSession) {
+func (a *application) createTerminal(w http.ResponseWriter, r *http.Request, _ string, session *webSession) {
 	var input struct {
 		Project string `json:"project"`
 		Kind    string `json:"kind"`
@@ -178,6 +185,10 @@ func (a *application) createTerminal(w http.ResponseWriter, r *http.Request, _ s
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
+	if session.ctx.Err() != nil || ctx.Err() != nil {
+		http.Error(w, "Request canceled", http.StatusRequestTimeout)
+		return
+	}
 	terminal, err := a.backend.CreateTerminal(ctx, input.Project, input.Kind)
 	if err != nil {
 		backendError(w, err)
@@ -188,7 +199,7 @@ func (a *application) createTerminal(w http.ResponseWriter, r *http.Request, _ s
 	writeJSON(w, terminal)
 }
 
-func (a *application) closeTerminal(w http.ResponseWriter, r *http.Request, _ string, _ *webSession) {
+func (a *application) closeTerminal(w http.ResponseWriter, r *http.Request, _ string, session *webSession) {
 	id := r.PathValue("id")
 	if !validHex(id, 16) {
 		http.NotFound(w, r)
@@ -196,6 +207,10 @@ func (a *application) closeTerminal(w http.ResponseWriter, r *http.Request, _ st
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	if session.ctx.Err() != nil || ctx.Err() != nil {
+		http.Error(w, "Request canceled", http.StatusRequestTimeout)
+		return
+	}
 	if err := a.backend.CloseTerminal(ctx, id); err != nil {
 		backendError(w, err)
 		return
