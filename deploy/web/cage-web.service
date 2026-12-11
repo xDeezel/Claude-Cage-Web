@@ -1,0 +1,17 @@
+[Unit]
+Description=Claude Cage Web HTTPS workbench
+Requires=cage-server.service
+After=cage-server.service
+PartOf=cage-server.service
+
+[Service]
+Type=simple
+UMask=0077
+NoNewPrivileges=true
+WorkingDirectory=%h/.local/lib/cage
+ExecStart=%h/.local/lib/cage/cage-web -listen 127.0.0.1:18443 -host localhost:18443 -config %h/.claude-cage/config.json -web-dir %h/.local/lib/cage/web -tls-cert %h/.config/cage-web/tls.crt -tls-key %h/.config/cage-web/tls.key -access-key-file %h/.config/cage-web/access-key
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

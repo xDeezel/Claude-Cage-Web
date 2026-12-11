@@ -20,6 +20,10 @@ cage_tag="${CAGE_GUEST_IMAGE_TAG:-cage-guest:development}"
 }
 [[ "$cage_tag" =~ ^[a-z0-9][a-z0-9./:_-]*$ ]] || { echo 'Invalid local image tag.' >&2; exit 1; }
 
+# shellcheck source=deploy/cloud/build-lock.sh
+source deploy/cloud/build-lock.sh
+lock_cage_build
+
 cage_evidence=${CAGE_IMAGE_BUILD_DIR:-"$PWD/_output/cloud-images"}
 mkdir -p "$cage_evidence"
 cage_stage=$(mktemp -d "$cage_evidence/build.XXXXXX")
@@ -35,6 +39,9 @@ engine() {
 [[ "$(engine info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" == 'systemd 2' ]] || {
   echo 'Rootless Docker must use systemd and cgroup v2.' >&2; exit 1;
 }
+
+cage_host_build=$(engine ps -q --filter label=cn.cage.host-build)
+[[ -z "$cage_host_build" ]] || { echo 'A Cage host build container is already running.' >&2; exit 1; }
 
 cage_build_id="$(date +%Y%m%d%H%M%S)$$"
 cage_slice="cageimage${cage_build_id}.slice"
@@ -145,6 +152,7 @@ engine commit --change 'ENTRYPOINT []' --change 'CMD ["/sbin/init"]' --change 'S
   "$cage_container_id" "$cage_tag" > "$cage_stage/image-id"
 cage_image_id=$(cat "$cage_stage/image-id")
 [[ "$cage_image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid committed image identity.' >&2; exit 1; }
+# shellcheck disable=SC2016 # The quoted script runs in the guest.
 engine run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --cgroup-parent "$cage_slice" --cpus 1 --memory 256m --pids-limit 64 --entrypoint /bin/sh "$cage_image_id" -ec \
   'test ! -s /etc/machine-id; test ! -e /var/lib/dbus/machine-id; test ! -L /var/lib/dbus/machine-id; test -z "$(find /etc/ssh -maxdepth 1 -name "ssh_host_*" -print -quit)"; test ! -e /etc/ssh/cage_authorized_keys; test ! -e /etc/workbench/browser-control.json; test ! -e /home/cage/.config/workbench/browser-password; test ! -e /home/cage/.claude/.credentials.json; test ! -e /home/cage/.claude-cage; test ! -e /home/cage/.config/workbench/code-server.yaml; test ! -e /home/cage/.config/pulse/cookie; test ! -e /etc/systemd/system/cage-memory.service; test -x /usr/local/lib/cage-runtime; test -s /usr/local/lib/browser-agent.mjs; grep -qx "URIs: http://deb.debian.org/debian" /etc/apt/sources.list.d/debian.sources; grep -qx "URIs: http://deb.debian.org/debian-security" /etc/apt/sources.list.d/debian.sources; test "$(grep -c "^URIs:" /etc/apt/sources.list.d/debian.sources)" = 2; printf "image identity and software source checks passed\n"' \

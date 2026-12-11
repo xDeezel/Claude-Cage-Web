@@ -2,6 +2,8 @@
 
 本目录面向部署 Cage 的维护者。云端运行控制服务和持久容器，本地客户端通过 SSH 使用工作台。容器文件系统、浏览器资料、开发工具及网络出口留在服务器；控制端口保持回环监听。运行边界见[云端使用指南](../../docs/guide/cloud.md)。
 
+在独立 rootless Docker 中构建 Cage Web 并通过 SSH 隧道测试，请参阅 [Linux AMD64 部署指南](../web/README.md)。
+
 这里提供开发构建材料，尚未发布云端镜像或安装包。`Dockerfile.guest` 构建 Debian 13 基础层，完整工具与 Cage 服务继续使用仓库中的共同安装脚本。基础层本身不能当作完整工作环境交付。镜像可在 Linux amd64 和 ARM64 上原生构建。此前在 amd64 实测了无 KVM 容器内的终端、浏览器、编辑器及 Claude Desktop 的 Chat/Code 安装路径；依赖嵌套虚拟机的 Cowork 不在支持承诺内。Desktop 已验证安装、启动及欢迎页，未使用真实第三方账户验收聊天。
 
 ## 从 Cage 侧栏部署
@@ -16,7 +18,7 @@
 
 当前构建支持 Linux x86_64（amd64）及 aarch64（arm64）服务器，要求 cgroup v2、systemd 用户服务及 rootless Docker 29.9.1。服务器无需 KVM。运行用户须有可用的多 UID/GID 用户命名空间、至少 65,536 个 subordinate UID/GID，以及可访问的 `/dev/fuse`、`/dev/net/tun`。`newuidmap`、`newgidmap` 可通过发行版的 setuid 或文件 capability 实现映射。
 
-宿主需提供 OpenSSH、curl、tar、sha256sum、iproute2 与 iptables；Cage 服务端不依赖 GTK 或 WebKit。部署预检要求 `user@<UID>.service` 委派 `cpu`、`memory`、`pids`（读不到用户管理器 cgroup 时不判定），实际运行还会检查父层资源上限。缺少前提时应修复服务器配置，不能通过 `--privileged`、宿主网络、宿主 PID、Docker socket 挂载或整个宿主 cgroup 的可写绑定启动工作环境。
+宿主需提供 OpenSSH、curl、tar、sha256sum、flock、iproute2 与 iptables；Cage 服务端不依赖 GTK 或 WebKit。部署预检要求 `user@<UID>.service` 委派 `cpu`、`memory`、`pids`（读不到用户管理器 cgroup 时不判定），实际运行还会检查父层资源上限。缺少前提时应修复服务器配置，不能通过 `--privileged`、宿主网络、宿主 PID、Docker socket 挂载或整个宿主 cgroup 的可写绑定启动工作环境。
 
 Ubuntu 24.04 等系统的 [AppArmor 策略](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/) 可能限制非特权用户命名空间。如果私有引擎的用户服务日志中 RootlessKit 报 `permission denied` 并提示 `apparmor_restrict_unprivileged_userns`，请管理员为实际安装路径的 RootlessKit 配置 `userns` 权限。自动部署使用配置目录下的 `cloud-host/engine/tools/rootlesskit`；其他路径已有的 AppArmor 规则不会自动覆盖它。
 

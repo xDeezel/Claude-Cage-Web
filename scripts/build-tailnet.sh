@@ -7,5 +7,8 @@ os=$1 arch=$2 destination=$3
 case "$os/$arch" in linux/amd64|linux/arm64|darwin/arm64|darwin/amd64|windows/amd64) ;; *) exit 2 ;; esac
 mkdir -p "$(dirname "$destination")"
 cd "$root/tools/tailnet"
-GOOS=$os GOARCH=$arch CGO_ENABLED=0 GOFLAGS= go build -trimpath -ldflags '-s -w' -o "$destination" .
+# A source archive has no checkout metadata. The host kit records its commit separately.
+vcs=()
+if [[ ! -e "$root/.git" ]]; then vcs+=(-buildvcs=false); fi
+GOOS=$os GOARCH=$arch CGO_ENABLED=0 GOFLAGS= go build "${vcs[@]}" -trimpath -ldflags '-s -w' -o "$destination" .
 if [[ $os == darwin ]]; then codesign -f -s "${CAGE_SIGNING_IDENTITY:--}" "$destination"; fi

@@ -55,7 +55,7 @@ async function bundleOnline(target, arch) {
     if (await digest(core) !== checksum) throw Error("Linux Mihomo checksum mismatch");
     const recipe = path.join(stage, "deploy/cloud");
     fs.mkdirSync(recipe, {recursive:true});
-    for (const name of ["Dockerfile.guest","restore-apt-sources.sh","build-guest.sh"])
+    for (const name of ["Dockerfile.guest","restore-apt-sources.sh","build-guest.sh","build-lock.sh"])
       fs.copyFileSync(path.join("deploy/cloud",name),path.join(recipe,name));
     fs.mkdirSync(path.join(stage,"internal/cage"),{recursive:true});
     fs.copyFileSync("internal/cage/apt-bootstrap.sh",path.join(stage,"internal/cage/apt-bootstrap.sh"));

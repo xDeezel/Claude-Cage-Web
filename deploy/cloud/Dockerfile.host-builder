@@ -1,0 +1,23 @@
+FROM golang:1.26.10-trixie@sha256:78773c59d6d4ecedc0845b1a8e5379e7bf0e0be62f4ea796e689bbc97dab3ceb AS cage-go
+FROM golang:1.27.3-trixie@sha256:a5406f41680f17b4aa0b49de641e00f116215f5c8829d548d29cb44c4f85aa4f AS tailnet-go
+FROM node:24.22.3-trixie@sha256:62903f474e3de710596dcbe7e06d6a1bc4a742f91c78af36d87d1121dbd7cc68
+
+COPY --from=cage-go /usr/local/go /usr/local/go
+COPY --from=tailnet-go /usr/local/go /opt/go1.27.3
+ENV PATH="/usr/local/go/bin:${PATH}" GOTOOLCHAIN=path GOWORK=off UV_PYTHON_DOWNLOADS=never
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl file git gzip make python3 tar \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -s /opt/go1.27.3/bin/go /usr/local/bin/go1.27.3 \
+    && curl --fail --silent --show-error --location --proto '=https' \
+        https://files.pythonhosted.org/packages/3d/aa/26d64642d808de4a652579ef950d7cd2d37f080a8babf9c67c6b75fc4c3f/uv-0.13.9-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl \
+        -o /tmp/uv.whl \
+    && echo 'd7f459fe4fd247d830351c75686d3996ace3c6f3f728eb0e85a30b7ada0cef19  /tmp/uv.whl' | sha256sum -c - \
+    && python3 -c 'from pathlib import Path; from zipfile import ZipFile; z = ZipFile("/tmp/uv.whl"); member, = (name for name in z.namelist() if name.endswith(".data/scripts/uv")); Path("/usr/local/bin/uv").write_bytes(z.read(member))' \
+    && chmod 0755 /usr/local/bin/uv \
+    && rm /tmp/uv.whl \
+    && test "$(go env GOVERSION)" = go1.26.10 \
+    && test "$(GOTOOLCHAIN=local go1.27.3 env GOVERSION)" = go1.27.3 \
+    && test "$(node --version)" = v24.22.3 \
+    && test "$(uv --version | cut -d ' ' -f 2)" = 0.13.9
