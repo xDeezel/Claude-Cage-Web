@@ -1,0 +1,62 @@
+.browser-workspace {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  width: 100%;
+  height: var(--viewport-height, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #0d1117;
+}
+
+.browser-header, .browser-tabbar, .browser-address {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: .35rem;
+  padding: .35rem .65rem;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.browser-header h1 { margin-inline: .35rem; }
+#browser-status { flex: 1; min-width: 0; font-size: .82rem; }
+#browser-tabs {
+  flex: 1;
+  display: flex;
+  list-style: none;
+  gap: .3rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#browser-tabs li {
+  display: flex;
+  flex: 0 0 auto;
+  max-width: 13rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+}
+#browser-tabs li[data-active="true"] { border-color: var(--accent); background: #243653; }
+#browser-tabs button {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border: 0;
+  background: transparent;
+}
+#browser-tabs img { width: .9rem; height: .9rem; vertical-align: middle; margin-right: .4rem; }
+#browser-url { flex: 1; min-width: 0; }
+#browser-display { min-width: 0; min-height: 0; overflow: hidden; background: #10151b; }
+#browser-display .remote-text-input { width: 1px; height: 1px; opacity: 0; pointer-events: none; font-size: 16px; }
+.browser-keyboard { overflow-x: auto; }
+.browser-keyboard button { white-space: nowrap; }
+
+@media (max-width: 720px) {
+  .browser-header h1 { display: none; }
+  .browser-header, .browser-tabbar, .browser-address, .browser-keyboard { padding-inline: .35rem; }
+  .browser-header button, .browser-header a, .browser-address button { padding-inline: .4rem; font-size: .8rem; }
+  #browser-url { font-size: 16px; }
+}
+.browser-license { color: var(--muted); font-size: .75rem; }

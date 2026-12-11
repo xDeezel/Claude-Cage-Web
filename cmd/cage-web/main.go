@@ -50,7 +50,7 @@ func main() {
 		log.Fatal("could not open web asset directory")
 	}
 	defer root.Close()
-	for _, page := range []string{"web-app.html", "web-login.html"} {
+	for _, page := range []string{"web-app.html", "web-login.html", "web-browser.html"} {
 		info, err := root.Stat(page)
 		if err != nil || !info.Mode().IsRegular() {
 			log.Fatal("web assets missing; run npm --prefix ui run build:web")

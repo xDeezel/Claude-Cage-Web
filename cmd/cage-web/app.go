@@ -28,6 +28,7 @@ type application struct {
 	auth     *sessions
 	backend  backend
 	controls terminalControls
+	browser  browserControl
 }
 
 func webHandler(authority, key string, ttl time.Duration, backend backend, files fs.FS) http.Handler {
@@ -41,6 +42,9 @@ func webHandler(authority, key string, ttl time.Duration, backend backend, files
 		}
 		http.ServeFileFS(w, r, files, "assets/"+name)
 	})
+	if sources, err := fs.Sub(files, "licenses/novnc-source"); err == nil {
+		mux.Handle("GET /licenses/novnc-source/", http.StripPrefix("/licenses/novnc-source/", http.FileServerFS(sources)))
+	}
 	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, files, "web-login.html")
 	})
@@ -60,9 +64,10 @@ func webHandler(authority, key string, ttl time.Duration, backend backend, files
 	mux.HandleFunc("POST /api/terminals", app.authorized(true, app.createTerminal))
 	mux.HandleFunc("DELETE /api/terminals/{id}", app.authorized(true, app.closeTerminal))
 	mux.HandleFunc("GET /api/terminals/{id}/stream", app.authorized(false, app.stream))
+	app.registerBrowser(mux, files)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://"+authority+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://"+authority+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		if r.TLS == nil || !strings.EqualFold(r.Host, authority) {
@@ -98,12 +103,16 @@ func (a *application) authorized(write bool, handler func(http.ResponseWriter, *
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	return decodeJSONLimit(w, r, target, 4096)
+}
+
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
 	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if contentType != "application/json" {
 		http.Error(w, "JSON required", http.StatusUnsupportedMediaType)
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(target) != nil || decoder.Decode(new(any)) != io.EOF {
 		http.Error(w, "Invalid JSON", http.StatusBadRequest)

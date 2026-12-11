@@ -275,6 +275,11 @@ func (b WebBackend) OpenTerminal(ctx context.Context, id string, cursor WebRepla
 		query.Set("generation", cursor.Generation)
 		query.Set("lease", cursor.Lease)
 	}
+	return c.openWebSocket(ctx, "/api/web-terminals/"+id+"/stream?"+query.Encode())
+}
+
+// Callers construct fixed controller paths and encode individual parameters.
+func (c *controllerClient) openWebSocket(ctx context.Context, path string) (*websocket.Conn, error) {
 	origin, err := url.Parse(c.origin)
 	if err != nil {
 		return nil, err
@@ -296,7 +301,7 @@ func (b WebBackend) OpenTerminal(ctx context.Context, id string, cursor WebRepla
 			return conn, err
 		},
 	}
-	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+"/api/web-terminals/"+id+"/stream?"+query.Encode(), headers)
+	ws, response, err := dialer.DialContext(ctx, "ws"+strings.TrimPrefix(c.origin, "http")+path, headers)
 	if stopHandshake != nil && !stopHandshake() && ws != nil {
 		_ = ws.Close()
 		return nil, context.Canceled

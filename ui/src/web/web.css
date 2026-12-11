@@ -92,3 +92,19 @@ label { font-size: .85rem; color: var(--muted); }
   .terminal-header button { font-size: .8rem; }
   .keyboard { padding-bottom: max(.35rem, env(safe-area-inset-bottom)); }
 }
+
+.workspace-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.45rem;
+  padding: .35rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+  color: inherit;
+  text-decoration: none;
+  background: #202c3a;
+}
+.workspace-link.mobile-back { display: none; }
+@media (max-width: 720px) {
+  .workspace-link.mobile-back { display: inline-flex; }
+}

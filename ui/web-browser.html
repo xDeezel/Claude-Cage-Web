@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Браузер · Claude Cage Web</title>
+  <script type="module" src="/src/web/browser.js"></script>
+</head>
+<body>
+  <main class="browser-workspace" id="browser-workspace">
+    <header class="browser-header">
+      <a class="workspace-link" href="/">Терминалы</a>
+      <h1>Браузер</h1>
+      <p id="browser-status" role="status">Подключение…</p>
+      <button id="browser-connect" type="button" disabled>Подключиться</button>
+      <a class="browser-license" href="/licenses/novnc-source/" aria-label="Исходный код и лицензии noVNC">noVNC</a>
+      <button id="browser-fullscreen" type="button" aria-label="Полноэкранный режим">⛶</button>
+    </header>
+    <div class="browser-tabbar">
+      <ul id="browser-tabs" aria-label="Вкладки Chromium"></ul>
+      <button type="button" id="browser-new" aria-label="Новая вкладка" disabled>+</button>
+    </div>
+    <form class="browser-address" id="browser-address">
+      <button type="button" id="browser-back" aria-label="Назад" disabled>←</button>
+      <button type="button" id="browser-forward" aria-label="Вперёд" disabled>→</button>
+      <button type="button" id="browser-reload" aria-label="Обновить страницу" disabled>↻</button>
+      <input type="text" inputmode="url" id="browser-url" aria-label="Адрес сайта" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Адрес сайта" disabled>
+      <button id="browser-go" type="submit" disabled>Перейти</button>
+    </form>
+    <section id="browser-display" aria-label="Удалённый экран Chromium"></section>
+    <div class="keyboard browser-keyboard" aria-label="Клавиши браузера">
+      <button type="button" id="browser-keyboard" disabled>Клавиатура</button>
+      <button type="button" data-edit="copy" disabled>Ctrl+C</button>
+      <button type="button" data-edit="paste" disabled>Ctrl+V</button>
+      <button type="button" data-symbol="tab" disabled>Tab</button>
+      <button type="button" data-symbol="esc" disabled>Esc</button>
+      <button type="button" data-symbol="left" aria-label="Стрелка влево" disabled>←</button>
+      <button type="button" data-symbol="up" aria-label="Стрелка вверх" disabled>↑</button>
+      <button type="button" data-symbol="down" aria-label="Стрелка вниз" disabled>↓</button>
+      <button type="button" data-symbol="right" aria-label="Стрелка вправо" disabled>→</button>
+    </div>
+    <p id="notice" role="status" hidden></p>
+  </main>
+</body>
+</html>

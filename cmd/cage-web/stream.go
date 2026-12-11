@@ -96,6 +96,13 @@ func (a *application) stream(w http.ResponseWriter, r *http.Request, _ string, s
 			return
 		}
 	}
+	a.serveRelay(w, r, session, id, websocket.TextMessage, func(ctx context.Context) (*websocket.Conn, error) {
+		return a.backend.OpenTerminal(ctx, id, cursor)
+	}, nil)
+}
+
+func (a *application) serveRelay(w http.ResponseWriter, r *http.Request, session *webSession, id string, kind int,
+	open func(context.Context) (*websocket.Conn, error), attach func(context.Context) func()) {
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: 5 * time.Second,
 		CheckOrigin:      func(r *http.Request) bool { return r.Header.Get("Origin") == a.origin },
@@ -111,25 +118,28 @@ func (a *application) stream(w http.ResponseWriter, r *http.Request, _ string, s
 	readerDone := make(chan struct{})
 	go func() {
 		defer close(readerDone)
-		cancelBrowser(readTerminalBrowser(browser, &destination))
+		cancelBrowser(readTerminalBrowser(browser, &destination, kind))
 	}()
-	var release func()
+	var release, detach func()
 	defer func() {
 		cancelBrowser(nil)
 		_ = browser.Close()
 		<-readerDone
+		if detach != nil {
+			detach()
+		}
 		if release != nil {
 			release()
 		}
 	}()
-	control, relinquish, acquired := a.controls.claim(ctx, id, query.Get("takeover") == "1")
+	control, relinquish, acquired := a.controls.claim(ctx, id, r.URL.Query().Get("takeover") == "1")
 	if !acquired {
 		writeStreamClose(browser, ctx, session.ctx, closeOccupied)
 		return
 	}
 	release = relinquish
 	dialCtx, cancel := context.WithTimeout(control, 15*time.Second)
-	upstream, err := a.backend.OpenTerminal(dialCtx, id, cursor)
+	upstream, err := open(dialCtx)
 	cancel()
 	if err != nil {
 		code := closeUnavailable
@@ -140,6 +150,9 @@ func (a *application) stream(w http.ResponseWriter, r *http.Request, _ string, s
 		return
 	}
 	destination.Store(&terminalDestination{control, session.ctx, upstream})
+	if attach != nil && control.Err() == nil && session.ctx.Err() == nil {
+		detach = attach(control)
+	}
 	relayTerminal(control, session.ctx, browser, upstream)
 }
 
@@ -166,7 +179,7 @@ func writeStreamClose(browser *websocket.Conn, ctx, session context.Context, fal
 	}
 }
 
-func readTerminalBrowser(browser *websocket.Conn, destination *atomic.Pointer[terminalDestination]) error {
+func readTerminalBrowser(browser *websocket.Conn, destination *atomic.Pointer[terminalDestination], frameType int) error {
 	browser.SetReadLimit(256 << 10)
 	_ = browser.SetReadDeadline(time.Now().Add(50 * time.Second))
 	browser.SetPongHandler(func(string) error {
@@ -178,7 +191,7 @@ func readTerminalBrowser(browser *websocket.Conn, destination *atomic.Pointer[te
 			return err
 		}
 		target := destination.Load()
-		if target == nil || kind != websocket.TextMessage || !terminalInput(data) {
+		if target == nil || kind != frameType || (kind == websocket.TextMessage && !terminalInput(data)) {
 			return errTerminalFrame
 		}
 		if err := target.session.Err(); err != nil {
@@ -188,7 +201,7 @@ func readTerminalBrowser(browser *websocket.Conn, destination *atomic.Pointer[te
 			return err
 		}
 		_ = target.ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if err := target.ws.WriteMessage(websocket.TextMessage, data); err != nil {
+		if err := target.ws.WriteMessage(kind, data); err != nil {
 			return err
 		}
 	}
