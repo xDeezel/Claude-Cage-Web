@@ -137,7 +137,7 @@ engine cp "$cage_binary" "$cage_container_id:/usr/local/lib/cage-runtime"
 
 # No StartScript or account login is run while constructing this image.
 cage_log_stage "Removing build-only identity and secrets from the guest image (live log: $cage_stage/identity-cleanup.log)"
-engine exec --interactive "$cage_container_id" sh -s 2>&1 | tee "$cage_stage/identity-cleanup.log" <<'GUEST'
+engine exec --interactive "$cage_container_id" sh -s <<'GUEST' 2>&1 | tee "$cage_stage/identity-cleanup.log"
 set -eu
 test ! -e /etc/workbench/browser-control.json
 test ! -e /home/cage/.config/workbench/browser-password
