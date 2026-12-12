@@ -148,6 +148,7 @@ case "$1:$2:$3" in
     if grep -qx fail '{self.mode}'; then echo 'simulated image failure'; exit 25; fi
     while [ "$1" != --iidfile ]; do shift; done
     printf 'sha256:%064d\n' 0 > "$2"
+    echo 'simulated image build progress'
     ;;
   create:*)
     while [ "$#" -gt 0 ]; do
@@ -167,6 +168,7 @@ case "$1:$2:$3" in
     echo fixture-container-id
     ;;
   start:*)
+    echo 'simulated compile progress'
     cd "$(cat '{root}/out')"
     printf 'simulated build output\n' > {KIT}.tar.gz
     sha256sum {KIT}.tar.gz > {KIT}.tar.gz.sha256
@@ -227,6 +229,17 @@ exit 0
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"{KIT}.tar.gz: OK", result.stdout)
+        self.assertIn("Building isolated host-builder image", result.stdout)
+        self.assertIn("simulated image build progress", result.stdout)
+        self.assertIn("Compiling Cage, Cage Web, Mihomo and Web UI", result.stdout)
+        self.assertIn("simulated compile progress", result.stdout)
+        self.assertIn("Verifying the archive and its external SHA-256", result.stdout)
+        image_logs = list(self.repo.glob("_output/host-artifacts/build.*/image-build.log"))
+        build_logs = list(self.repo.glob("_output/host-artifacts/build.*/build.log"))
+        self.assertEqual(len(image_logs), 1)
+        self.assertEqual(len(build_logs), 1)
+        self.assertIn("simulated image build progress", image_logs[0].read_text())
+        self.assertIn("simulated compile progress", build_logs[0].read_text())
         commands = self.trace.read_text()
         self.assertIn("--cpus 2 --memory 3072m --memory-swap 3072m --pids-limit 256", commands)
         self.assertIn("--cap-drop ALL --security-opt no-new-privileges", commands)

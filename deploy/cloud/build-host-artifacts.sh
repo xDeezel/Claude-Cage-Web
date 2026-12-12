@@ -6,6 +6,11 @@ repo=$(pwd -P)
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
 
+build_started=$SECONDS
+log_stage() {
+  printf '\n[%s] %s\n' "$(date -u +'%Y-%m-%d %H:%M:%S UTC')" "$*"
+}
+
 [[ "$(uname -s)/$(uname -m)" == Linux/x86_64 ]] || die 'Build host artifacts on Linux AMD64.'
 [[ $(id -u) != 0 ]] || die 'Run as the Cage user, without sudo.'
 changes=$(git status --porcelain --untracked-files=all)
@@ -101,10 +106,12 @@ fi
 
 network_id=$(engine network create --label "cn.cage.host-build=$build_id" "$network")
 printf 'Building %s. Logs: %s\n' "$commit" "$stage"
+log_stage "Building isolated host-builder image (live log: $stage/image-build.log)"
 engine build --cgroup-parent "$slice" --network "$network" --tag "$tag" --label "cn.cage.host-build=$build_id" \
-  --iidfile "$stage/image-id" --file "$stage/context/Dockerfile.host-builder" "$stage/context" > "$stage/image-build.log" 2>&1
+  --iidfile "$stage/image-id" --file "$stage/context/Dockerfile.host-builder" "$stage/context" 2>&1 | tee "$stage/image-build.log"
 image_id=$(cat "$stage/image-id")
 [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || die 'Builder did not return a valid image ID.'
+log_stage "Host-builder image is ready."
 
 container_id=$(engine create --name "$network" --label "cn.cage.host-build=$build_id" \
   --network "$network_id" --cgroup-parent "$slice" --cgroupns private --ipc private \
@@ -116,11 +123,15 @@ container_id=$(engine create --name "$network" --label "cn.cage.host-build=$buil
   --entrypoint /bin/bash "$image_id" -euo pipefail -c \
   'mkdir /src; tar --no-same-owner -xf /source.tar -C /src; cd /src; exec bash deploy/cloud/build-host-payload.sh /out "$@"' \
   bash "$commit" "$docker_client" "$docker_server" "$image_id")
-engine start -a "$container_id" > "$stage/build.log" 2>&1
+log_stage "Compiling Cage, Cage Web, Mihomo and Web UI (live log: $stage/build.log)"
+engine start -a "$container_id" 2>&1 | tee "$stage/build.log"
 [[ "$(engine inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$container_id")" == 'exited 0' ]] ||
   die 'The build container did not complete successfully. See build.log.'
+log_stage "Verifying the archive and its external SHA-256."
 (
   cd "$stage/result"
   sha256sum --strict -c cage-vds-amd64.tar.gz.sha256
 )
+elapsed=$((SECONDS - build_started))
+printf '\nBuild completed in %02d:%02d.\n' "$((elapsed / 60))" "$((elapsed % 60))"
 printf 'Artifacts: %s/result\n' "$stage"
