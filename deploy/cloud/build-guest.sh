@@ -145,10 +145,36 @@ test ! -e /home/cage/.claude/.credentials.json
 test ! -e /home/cage/.claude.json
 test ! -e /home/cage/.claude-cage/account.json
 sh /usr/local/lib/cage-image-restore-sources
-systemctl stop ssh cage-audio.socket cage-audio.service
-systemctl stop systemd-journald@cage.service systemd-journald@cage.socket systemd-journald-dev-log@cage.socket 2>/dev/null || true
-systemctl stop systemd-journald.service systemd-journald.socket systemd-journald-dev-log.socket systemd-journald-audit.socket 2>/dev/null || true
-if systemctl is-active --quiet ssh cage-audio.socket cage-audio.service systemd-journald@cage.service; then exit 1; fi
+stop_if_present() {
+  local unit="$1"
+  if systemctl cat "$unit" >/dev/null 2>&1; then
+    systemctl stop "$unit"
+  fi
+}
+
+# Some Cage builds do not install the optional audio units. Stop only units
+# that exist, so a missing optional unit cannot abort image finalization.
+stop_if_present ssh.service
+stop_if_present cage-audio.socket
+stop_if_present cage-audio.service
+stop_if_present systemd-journald@cage.socket
+stop_if_present systemd-journald-dev-log@cage.socket
+stop_if_present systemd-journald-audit.socket
+stop_if_present systemd-journald-dev-log.socket
+stop_if_present systemd-journald.socket
+stop_if_present systemd-journald@cage.service
+stop_if_present systemd-journald.service
+
+for unit in ssh.service cage-audio.socket cage-audio.service \
+  systemd-journald@cage.service systemd-journald.service \
+  systemd-journald@cage.socket systemd-journald-dev-log@cage.socket \
+  systemd-journald-audit.socket systemd-journald-dev-log.socket \
+  systemd-journald.socket; do
+  if systemctl is-active --quiet "$unit"; then
+    printf 'Refusing to commit guest image: %s is still active.\\n' "$unit" >&2
+    exit 1
+  fi
+done
 rm -f /etc/ssh/ssh_host_* /etc/ssh/cage_authorized_keys
 rm -rf /home/cage/.cache/cage/downloads /home/cage/.cache/mise /home/cage/.npm /home/cage/.config/code-server /home/cage/.config/pulse
 rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/* /var/log/journal/* /run/log/journal/*
