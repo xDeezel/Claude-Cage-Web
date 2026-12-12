@@ -113,7 +113,7 @@ exec /sbin/init
 
 提交完整镜像前，仅清理本次新建构建容器：停止 SSH 和 Cage 服务，移除生成的 SSH host keys、`cage_authorized_keys`、journal、APT 缓存和临时下载，将 `/etc/machine-id` 清空。确认其中没有账户文件、浏览器控制凭据、浏览器密码、Claude 登录态、代理凭据或用户项目，再停止并提交镜像，记录 SHA-256 image ID。不得对已有工作环境执行这一清理；已有容器的整个可写文件系统都属于持久数据。
 
-脚本默认生成本地 `cage-guest:development` 镜像，并在 `_output/cloud-images/build.*` 保存 image ID、导出的 `cage-guest.tar`、`SHA256SUMS`、安装脚本和日志。成功后只回收当轮创建的构建容器与网络；失败时保留它们供检查。没有推送镜像、创建 Git 标签或发布版本的步骤。
+脚本默认生成本地 `cage-guest:development` 镜像，并在 `_output/cloud-images/build.*` 保存 image ID、导出的 `cage-guest.tar`、`SHA256SUMS`、安装脚本和日志。基础层构建、工具安装、服务安装、镜像身份清理和最终镜像检查会同时输出到控制台，并通过 `tee` 保存到独立日志文件；每个耗时阶段开始时会显示 UTC 时间戳和日志路径，完成时显示总耗时。成功后只回收当轮创建的构建容器与网络；失败时保留它们供检查。没有推送镜像、创建 Git 标签或发布版本的步骤。
 
 离线准备了相同 Debian 基底时，可用 `CAGE_GUEST_BASE_IMAGE` 指定已经校验的本地 image ID；它必须固定为 SHA-256。需要其他 Debian 镜像站时，`CAGE_DEBIAN_MIRROR` 接受 HTTP(S) 源站地址，例如 `http://mirrors.aliyun.com`，APT 签名验证保持开启。[软件源恢复脚本](restore-apt-sources.sh)在提交镜像前校验并恢复 Debian 主仓库和安全仓库的官方 URI，保留发行版、组件与签名密钥配置，不改 NodeSource 等其他来源。
 

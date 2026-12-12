@@ -2,6 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+cage_build_started=$SECONDS
+cage_log_stage() {
+  printf '\n[%s] %s\n' "$(date -u +'%Y-%m-%d %H:%M:%S UTC')" "$*"
+}
+
 # The Debian base is a multi-platform manifest and the shared tool installer
 # supports both architectures, so a native arm64 server can build its own image.
 case "$(uname -s)/$(uname -m)" in
@@ -97,8 +102,9 @@ read -r cage_cpu_quota cage_cpu_period < "/sys/fs/cgroup$cage_parent/cpu.max"
 cage_network_id=$(engine network create --label "cn.cage.image-build=$cage_build_id" "$cage_network")
 mkdir "$cage_stage/context"
 cp deploy/cloud/Dockerfile.guest deploy/cloud/restore-apt-sources.sh internal/cage/apt-bootstrap.sh "$cage_stage/context/"
+cage_log_stage "Building the Debian 13 base layer (live log: $cage_stage/base-build.log)"
 DOCKER_BUILDKIT=0 engine build --cgroup-parent "$cage_slice" --network "$cage_network" \
-  "${cage_base_args[@]}" --file "$cage_stage/context/Dockerfile.guest" --tag "$cage_base" "$cage_stage/context" > "$cage_stage/base-build.log" 2>&1
+  "${cage_base_args[@]}" --file "$cage_stage/context/Dockerfile.guest" --tag "$cage_base" "$cage_stage/context" 2>&1 | tee "$cage_stage/base-build.log"
 cage_container_id=$(engine create --name "$cage_builder" --label "cn.cage.image-build=$cage_build_id" \
   --hostname cage --add-host cage:127.0.1.1 \
   --network "$cage_network" --cgroupns private --cgroup-parent "$cage_slice" --ipc private \
@@ -107,6 +113,7 @@ cage_container_id=$(engine create --name "$cage_builder" --label "cn.cage.image-
   --tmpfs /run --tmpfs /tmp --stop-signal SIGRTMIN+3 --stop-timeout 30 \
   --entrypoint /bin/sh "$cage_base" \
   -ec 'umount /sys/fs/cgroup; mount -t cgroup2 none /sys/fs/cgroup; exec /sbin/init')
+cage_log_stage "Starting the Debian 13 builder container and waiting for systemd."
 engine start "$cage_container_id" >/dev/null
 for ((attempt=0; attempt<50; attempt++)); do
   if engine exec "$cage_container_id" sh -c 'systemctl is-active --quiet ssh && systemctl is-active --quiet dbus' >/dev/null 2>&1; then break; fi
@@ -120,14 +127,17 @@ if [[ -n "${CAGE_DEBIAN_MIRROR:-}" ]]; then
 fi
 CLAUDE_CAGE_CONFIG="$cage_stage/profile/config.json" "$cage_binary" container-install-script tools > "$cage_stage/install-tools.sh"
 CLAUDE_CAGE_CONFIG="$cage_stage/profile/config.json" "$cage_binary" container-install-script services > "$cage_stage/install-services.sh"
+cage_log_stage "Installing Cage guest tools (live log: $cage_stage/tools.log)"
 engine exec --interactive --user cage --workdir /home/cage "$cage_container_id" bash -l \
-  < "$cage_stage/install-tools.sh" > "$cage_stage/tools.log" 2>&1
+  < "$cage_stage/install-tools.sh" 2>&1 | tee "$cage_stage/tools.log"
+cage_log_stage "Installing Cage guest services (live log: $cage_stage/services.log)"
 engine exec --interactive --user cage --workdir /home/cage "$cage_container_id" zsh -l \
-  < "$cage_stage/install-services.sh" > "$cage_stage/services.log" 2>&1
+  < "$cage_stage/install-services.sh" 2>&1 | tee "$cage_stage/services.log"
 engine cp "$cage_binary" "$cage_container_id:/usr/local/lib/cage-runtime"
 
 # No StartScript or account login is run while constructing this image.
-engine exec --interactive "$cage_container_id" sh -s > "$cage_stage/identity-cleanup.log" 2>&1 <<'GUEST'
+cage_log_stage "Removing build-only identity and secrets from the guest image (live log: $cage_stage/identity-cleanup.log)"
+engine exec --interactive "$cage_container_id" sh -s 2>&1 | tee "$cage_stage/identity-cleanup.log" <<'GUEST'
 set -eu
 test ! -e /etc/workbench/browser-control.json
 test ! -e /home/cage/.config/workbench/browser-password
@@ -152,16 +162,20 @@ engine commit --change 'ENTRYPOINT []' --change 'CMD ["/sbin/init"]' --change 'S
   "$cage_container_id" "$cage_tag" > "$cage_stage/image-id"
 cage_image_id=$(cat "$cage_stage/image-id")
 [[ "$cage_image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo 'Invalid committed image identity.' >&2; exit 1; }
+cage_log_stage "Checking the committed guest image for clean identity and required runtime files."
 # shellcheck disable=SC2016 # The quoted script runs in the guest.
 engine run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --cgroup-parent "$cage_slice" --cpus 1 --memory 256m --pids-limit 64 --entrypoint /bin/sh "$cage_image_id" -ec \
   'test ! -s /etc/machine-id; test ! -e /var/lib/dbus/machine-id; test ! -L /var/lib/dbus/machine-id; test -z "$(find /etc/ssh -maxdepth 1 -name "ssh_host_*" -print -quit)"; test ! -e /etc/ssh/cage_authorized_keys; test ! -e /etc/workbench/browser-control.json; test ! -e /home/cage/.config/workbench/browser-password; test ! -e /home/cage/.claude/.credentials.json; test ! -e /home/cage/.claude-cage; test ! -e /home/cage/.config/workbench/code-server.yaml; test ! -e /home/cage/.config/pulse/cookie; test ! -e /etc/systemd/system/cage-memory.service; test -x /usr/local/lib/cage-runtime; test -s /usr/local/lib/browser-agent.mjs; grep -qx "URIs: http://deb.debian.org/debian" /etc/apt/sources.list.d/debian.sources; grep -qx "URIs: http://deb.debian.org/debian-security" /etc/apt/sources.list.d/debian.sources; test "$(grep -c "^URIs:" /etc/apt/sources.list.d/debian.sources)" = 2; printf "image identity and software source checks passed\n"' \
-  > "$cage_stage/image-check.log"
+  2>&1 | tee "$cage_stage/image-check.log"
 if [[ -n "${CAGE_IMAGE_ID_OUTPUT:-}" ]]; then
   cp "$cage_stage/image-id" "$CAGE_IMAGE_ID_OUTPUT"
 else
+  cage_log_stage "Exporting the guest image and calculating SHA-256 (this may take a while)."
   engine save --output "$cage_stage/cage-guest.tar" "$cage_image_id"
   (cd "$cage_stage" && sha256sum cage-guest.tar > SHA256SUMS)
 fi
 cage_completed=true
+elapsed=$((SECONDS - cage_build_started))
+printf '\nGuest image build completed in %02d:%02d.\n' "$((elapsed / 60))" "$((elapsed % 60))"
 printf 'Built %s\nImage ID: %s\nArtifacts: %s\n' "$cage_tag" "$(cat "$cage_stage/image-id")" "$cage_stage"
