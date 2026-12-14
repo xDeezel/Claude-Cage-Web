@@ -36,6 +36,7 @@ type WebBrowserCredentials struct {
 	DisplayScale float64 `json:"display_scale"`
 	DynamicScale bool    `json:"dynamic_scale"`
 	PixelWheel   bool    `json:"pixel_wheel"`
+	DesktopMode  bool    `json:"desktop_mode,omitempty"`
 }
 
 type WebBrowserAction struct {
@@ -218,7 +219,7 @@ func (b WebBackend) OpenBrowserDisplay(ctx context.Context) (*websocket.Conn, er
 		return nil, err
 	}
 	defer c.close()
-	return c.openWebSocket(ctx, "/api/vnc")
+	return c.openWebSocket(ctx, "/api/web-desktop/browser-display")
 }
 
 // BrowserEvents emits only tab snapshots and keepalives. Workbench's named

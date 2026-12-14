@@ -166,7 +166,7 @@ function attachInput(owner) {
   const { rfb } = owner;
   owner.keys = guestKeys(rfb.sendKey.bind(rfb));
   rfb.sendKey = owner.keys.sendKey;
-  owner.size = followDisplaySize({
+  if (!owner.desktopMode) owner.size = followDisplaySize({
     client: rfb, container: screen, density: owner.density, follow: owner.dynamic,
     resize: size => perform({ action: "resize", ...size }, owner),
   });
@@ -238,7 +238,7 @@ function connect(takeover = false) {
   rfb.compressionLevel = 3;
   rfb.addEventListener("credentialsrequired", async () => {
     try {
-      const { password, display_scale, dynamic_scale, pixel_wheel } = await request("/api/browser/display-credentials", {
+      const { password, display_scale, dynamic_scale, pixel_wheel, desktop_mode } = await request("/api/browser/display-credentials", {
         viewer: view, signal: owner.abort.signal,
       });
       if (display !== owner) return;
@@ -246,6 +246,7 @@ function connect(takeover = false) {
       owner.density = display_scale;
       owner.dynamic = dynamic_scale;
       owner.pixelWheel = pixel_wheel;
+      owner.desktopMode = desktop_mode;
       rfb.sendCredentials(owner.credentials);
     } catch (error) {
       if (display === owner) {

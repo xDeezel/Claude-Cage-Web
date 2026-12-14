@@ -33,7 +33,7 @@ class PackagingTest(unittest.TestCase):
         for name in ("NOTICE", "LICENSE", "mihomo-v1.19.33-source.tar.gz"):
             self.file("_output/linux-deps/" + name)
         for name in (
-            "web-app.html", "web-login.html", "web-browser.html", "assets/bundle.js",
+            "web-app.html", "web-login.html", "web-browser.html", "web-desktop.html", "assets/bundle.js",
             "licenses/novnc-source/LICENSE.txt", "licenses/novnc-source/NOTICE.cage",
             "licenses/novnc-source/docs/LICENSE.MPL-2.0", "licenses/novnc-source/core/rfb.js",
         ):

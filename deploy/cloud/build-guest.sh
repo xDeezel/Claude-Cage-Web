@@ -24,6 +24,9 @@ cage_tag="${CAGE_GUEST_IMAGE_TAG:-cage-guest:development}"
   echo 'Use a local rootless Docker Unix socket.' >&2; exit 1;
 }
 [[ "$cage_tag" =~ ^[a-z0-9][a-z0-9./:_-]*$ ]] || { echo 'Invalid local image tag.' >&2; exit 1; }
+for cage_device in /dev/fuse /dev/net/tun; do
+  [[ -c "$cage_device" ]] || { printf 'Missing required guest build device: %s\n' "$cage_device" >&2; exit 1; }
+done
 
 # shellcheck source=deploy/cloud/build-lock.sh
 source deploy/cloud/build-lock.sh
@@ -140,6 +143,7 @@ cage_log_stage "Removing build-only identity and secrets from the guest image (l
 engine exec --interactive "$cage_container_id" sh -s <<'GUEST' 2>&1 | tee "$cage_stage/identity-cleanup.log"
 set -eu
 test ! -e /etc/workbench/browser-control.json
+test ! -e /home/cage/.config/workbench/desktop-view-password
 test ! -e /home/cage/.config/workbench/browser-password
 test ! -e /home/cage/.claude/.credentials.json
 test ! -e /home/cage/.claude.json
@@ -192,7 +196,7 @@ cage_log_stage "Checking the committed guest image for clean identity and requir
 # shellcheck disable=SC2016 # The quoted script runs in the guest.
 engine run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --cgroup-parent "$cage_slice" --cpus 1 --memory 256m --pids-limit 64 --entrypoint /bin/sh "$cage_image_id" -ec \
-  'test ! -s /etc/machine-id; test ! -e /var/lib/dbus/machine-id; test ! -L /var/lib/dbus/machine-id; test -z "$(find /etc/ssh -maxdepth 1 -name "ssh_host_*" -print -quit)"; test ! -e /etc/ssh/cage_authorized_keys; test ! -e /etc/workbench/browser-control.json; test ! -e /home/cage/.config/workbench/browser-password; test ! -e /home/cage/.claude/.credentials.json; test ! -e /home/cage/.claude-cage; test ! -e /home/cage/.config/workbench/code-server.yaml; test ! -e /home/cage/.config/pulse/cookie; test ! -e /etc/systemd/system/cage-memory.service; test -x /usr/local/lib/cage-runtime; test -s /usr/local/lib/browser-agent.mjs; grep -qx "URIs: http://deb.debian.org/debian" /etc/apt/sources.list.d/debian.sources; grep -qx "URIs: http://deb.debian.org/debian-security" /etc/apt/sources.list.d/debian.sources; test "$(grep -c "^URIs:" /etc/apt/sources.list.d/debian.sources)" = 2; printf "image identity and software source checks passed\n"' \
+  'test ! -s /etc/machine-id; test ! -e /var/lib/dbus/machine-id; test ! -L /var/lib/dbus/machine-id; test -z "$(find /etc/ssh -maxdepth 1 -name "ssh_host_*" -print -quit)"; test ! -e /etc/ssh/cage_authorized_keys; test ! -e /etc/workbench/browser-control.json; test ! -e /home/cage/.config/workbench/desktop-view-password; test ! -e /home/cage/.config/workbench/browser-password; test ! -e /home/cage/.claude/.credentials.json; test ! -e /home/cage/.claude-cage; test ! -e /home/cage/.config/workbench/code-server.yaml; test ! -e /home/cage/.config/pulse/cookie; test ! -e /etc/systemd/system/cage-memory.service; test -x /usr/local/lib/cage-runtime; test -s /usr/local/lib/browser-agent.mjs; test -x /usr/local/libexec/workbench-xfce-session; test -x /usr/bin/xfce4-session; grep -qx "URIs: http://deb.debian.org/debian" /etc/apt/sources.list.d/debian.sources; grep -qx "URIs: http://deb.debian.org/debian-security" /etc/apt/sources.list.d/debian.sources; test "$(grep -c "^URIs:" /etc/apt/sources.list.d/debian.sources)" = 2; printf "image identity and software source checks passed\n"' \
   2>&1 | tee "$cage_stage/image-check.log"
 if [[ -n "${CAGE_IMAGE_ID_OUTPUT:-}" ]]; then
   cp "$cage_stage/image-id" "$CAGE_IMAGE_ID_OUTPUT"

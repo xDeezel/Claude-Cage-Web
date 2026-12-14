@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Рабочий стол · Claude Cage Web</title>
+  <script type="module" src="/src/web/desktop.js"></script>
+</head>
+<body>
+  <main id="desktop" class="desktop">
+    <header class="desktop-header">
+      <nav aria-label="Разделы Cage Web">
+        <a class="workspace-link" href="/">Терминалы</a>
+        <a class="workspace-link" href="/browser">Браузер</a>
+      </nav>
+      <h1>Рабочий стол</h1>
+      <p id="desktop-status" role="status">Подключение…</p>
+      <button id="desktop-connect" type="button" disabled>Подключиться</button>
+      <button id="desktop-fullscreen" type="button" aria-label="Полноэкранный режим">⛶</button>
+    </header>
+    <div class="desktop-tools">
+      <label for="desktop-project">Проект</label>
+      <select id="desktop-project" disabled></select>
+      <button type="button" data-app="shell" disabled>Shell</button>
+      <button type="button" data-app="claude" disabled>Claude Code</button>
+      <button type="button" data-app="files" disabled>Thunar</button>
+      <button type="button" data-app="editor" disabled>Code</button>
+      <button type="button" data-app="browser" disabled>Chromium</button>
+      <button type="button" data-app="settings" disabled>Настройки браузера</button>
+    </div>
+    <section id="desktop-screen" aria-label="Удалённый экран XFCE"></section>
+    <footer class="desktop-footer">
+      <div class="desktop-tools">
+        <button id="desktop-keyboard" type="button" disabled>Клавиатура</button>
+        <button type="button" data-chord="alt+tab" disabled>Alt+Tab</button>
+        <button type="button" data-chord="ctrl+h" disabled>Ctrl+H</button>
+        <button type="button" data-chord="ctrl+c" disabled>Ctrl+C</button>
+        <button type="button" data-chord="ctrl+v" disabled>Ctrl+V</button>
+        <button type="button" data-chord="ctrl+shift+c" disabled>Ctrl+Shift+C</button>
+        <button type="button" data-chord="ctrl+shift+v" disabled>Ctrl+Shift+V</button>
+        <button type="button" data-chord="esc" disabled>Esc</button>
+        <select id="desktop-size" aria-label="Разрешение рабочего стола" disabled>
+          <option value="">Разрешение</option>
+          <option value="1024x768">1024 × 768</option>
+          <option value="1440x900">1440 × 900</option>
+          <option value="1920x1080">1920 × 1080</option>
+        </select>
+      </div>
+      <details>
+        <summary>Буфер и файлы</summary>
+        <div class="desktop-transfer">
+          <label for="desktop-clipboard">Текст буфера обмена</label>
+          <textarea id="desktop-clipboard" rows="2" maxlength="16000"></textarea>
+          <div class="desktop-tools">
+            <button type="button" id="desktop-copy">Скопировать на устройство</button>
+            <button type="button" id="desktop-paste" disabled>Вставить в окно</button>
+            <button type="button" id="desktop-paste-terminal" disabled>Вставить в терминал</button>
+          </div>
+          <form id="desktop-upload" class="desktop-tools">
+            <label for="desktop-file">Файл в проект</label>
+            <input id="desktop-file" type="file" required disabled>
+            <button id="desktop-upload-button" disabled>Загрузить</button>
+          </form>
+          <form id="desktop-download" class="desktop-tools">
+            <label for="desktop-name">Имя файла в корне проекта</label>
+            <input id="desktop-name" required maxlength="255" disabled>
+            <button id="desktop-download-button" disabled>Скачать</button>
+          </form>
+        </div>
+      </details>
+      <p id="desktop-notice" role="status" hidden></p>
+    </footer>
+  </main>
+</body>
+</html>

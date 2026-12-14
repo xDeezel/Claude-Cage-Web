@@ -46,7 +46,25 @@ if [ ! -s "$HOME/.config/workbench/browser-password" ]; then
   (umask 077; tmp=$(mktemp "$HOME/.config/workbench/.browser-password.XXXXXX"); od -An -N4 -tx1 /dev/urandom | tr -d ' \n' > "$tmp"; sync "$tmp" 2>/dev/null || true; mv -f "$tmp" "$HOME/.config/workbench/browser-password"; sync "$HOME/.config/workbench" 2>/dev/null || true)
 fi
 sudo install -d -o cage-browser -g cage-browser -m 0700 /home/cage-browser/.vnc
-cat "$HOME/.config/workbench/browser-password" | sudo -u cage-browser sh -c 'umask 077; tigervncpasswd -f > "$HOME/.vnc/passwd"'
+browser_password=$(cat "$HOME/.config/workbench/browser-password")
+{
+  printf '%s\n' "$browser_password"
+  if [[ -x /usr/local/libexec/workbench-xfce-session ]]; then
+    observer_file="$HOME/.config/workbench/desktop-view-password"
+    observer_password=$(cat "$observer_file" 2>/dev/null || true)
+    if [[ ! "$observer_password" =~ ^[0-9a-f]{8}$ || "$observer_password" == "${browser_password:0:8}" ]]; then
+      while :; do
+        observer_password=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+        [[ "$observer_password" != "${browser_password:0:8}" ]] && break
+      done
+      (umask 077; tmp=$(mktemp "$HOME/.config/workbench/.desktop-view-password.XXXXXX")
+       printf '%s' "$observer_password" > "$tmp"
+       mv -f "$tmp" "$observer_file")
+    fi
+    printf '%s\n' "$observer_password"
+  fi
+} | sudo -u cage-browser sh -ec 'umask 077; tmp=$(mktemp "$HOME/.vnc/.passwd.XXXXXX"); tigervncpasswd -f > "$tmp"; mv -f "$tmp" "$HOME/.vnc/passwd"'
+unset browser_password observer_password observer_file
 sudo systemctl stop browser-session || true
 # Existing images may predate the explicit locale dependency. The scoped
 # maintenance channel can install it while business networking stays closed.
@@ -96,7 +114,11 @@ if not isinstance(d.get('token'), str) or not d['token']:
 scale = 1.5 if os.environ['CAGE_DISPLAY_SCALE'] == '1.5' else 2
 d['display_scale'] = scale
 # With a settings manager each viewer chooses the density of its own screen.
-d['dynamic_scale'] = os.path.exists('/usr/bin/xsettingsd')
+desktop = Path('/usr/local/libexec/workbench-xfce-session').exists()
+d['dynamic_scale'] = not desktop and os.path.exists('/usr/bin/xsettingsd')
+d.pop('desktop_view_password', None)
+if desktop:
+    d['desktop_view_password'] = (Path(os.environ['CAGE_USER_HOME']) / '.config/workbench/desktop-view-password').read_text().strip()
 scale_file = Path('/etc/workbench/display-scale')
 atomic_write(scale_file, str(scale) + '\n', 0o644)
 d['workspace']=os.environ['CAGE_WORKSPACE']

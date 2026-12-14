@@ -132,12 +132,15 @@ func (a *application) serveRelay(w http.ResponseWriter, r *http.Request, session
 			release()
 		}
 	}()
-	control, relinquish, acquired := a.controls.claim(ctx, id, r.URL.Query().Get("takeover") == "1")
-	if !acquired {
-		writeStreamClose(browser, ctx, session.ctx, closeOccupied)
-		return
+	control := ctx
+	if id != "" {
+		claimed, relinquish, acquired := a.controls.claim(ctx, id, r.URL.Query().Get("takeover") == "1")
+		if !acquired {
+			writeStreamClose(browser, ctx, session.ctx, closeOccupied)
+			return
+		}
+		control, release = claimed, relinquish
 	}
-	release = relinquish
 	dialCtx, cancel := context.WithTimeout(control, 15*time.Second)
 	upstream, err := open(dialCtx)
 	cancel()

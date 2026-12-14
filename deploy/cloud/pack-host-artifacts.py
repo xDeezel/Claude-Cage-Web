@@ -67,6 +67,7 @@ def stage_files(source, kit, mihomo):
         "web-app.html",
         "web-login.html",
         "web-browser.html",
+        "web-desktop.html",
         "licenses/novnc-source/NOTICE.cage",
         "licenses/novnc-source/LICENSE.txt",
         "licenses/novnc-source/docs/LICENSE.MPL-2.0",
@@ -167,7 +168,7 @@ def main():
         "toolchain": {"go": args.go, "tailnet_go": args.tailnet_go, "node": args.node,
                       "npm": args.npm, "uv": args.uv},
         "components": {"cage": version, "cage-web": version, "mihomo": args.mihomo,
-                       "web": ["web-app.html", "web-login.html", "web-browser.html"]},
+                       "web": ["web-app.html", "web-login.html", "web-browser.html", "web-desktop.html"]},
     }
     build_kit(Path.cwd(), args.output, manifest, epoch)
 

@@ -171,3 +171,17 @@ test("a newer browser viewer restores a hide that is already running", async () 
   await Promise.all([hidden, activated, shown]);
   assert.equal(state, "fullscreen");
 });
+
+test("desktop visibility preserves normal Chromium and login windows", async () => {
+  const calls = [];
+  const visibility = new BrowserVisibility(async (...args) => { calls.push(args); }, () => ["normal", "login"], () => {
+    throw new Error("Desktop does not depend on viewer demand");
+  }, () => "normal", true);
+  await visibility.set(false);
+  await visibility.sync();
+  await visibility.activate("login");
+  await visibility.set(true);
+  assert.deepEqual(calls.map(([method, params]) => [method, params]), [
+    ["Target.activateTarget", { targetId: "login" }],
+  ]);
+});

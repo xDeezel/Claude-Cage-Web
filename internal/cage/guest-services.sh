@@ -193,6 +193,76 @@ Description=Browser web viewer listener
 [Socket]
 ListenStream=127.0.0.1:16080
 UNIT
+# The cloud desktop shares :77 and Chromium's existing profile. Lima keeps
+# the dedicated Openbox presentation. XFCE is the only window manager on :77.
+if systemd-detect-virt --container --quiet; then
+  if ! command -v xfce4-session >/dev/null || ! command -v xfce4-terminal >/dev/null ||
+     ! command -v thunar >/dev/null || ! command -v mousepad >/dev/null; then
+    sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get \
+      -o 'APT::Update::Pre-Invoke::=find /var/lib/apt/lists -maxdepth 1 -type f -name "*_Packages*" -empty -delete' \
+      -o APT::Update::Error-Mode=any update </dev/null
+    sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends --no-remove \
+      xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-appfinder thunar xfce4-terminal mousepad dbus-daemon </dev/null
+  fi
+  sudo tee /usr/local/libexec/workbench-xfce-session >/dev/null <<'SCRIPT'
+#!/bin/sh
+set -eu
+umask 077
+printf '%s\n' "$DBUS_SESSION_BUS_ADDRESS" > "$XDG_RUNTIME_DIR/session-bus"
+exec /usr/bin/xfce4-session
+SCRIPT
+  sudo tee /usr/local/libexec/workbench-xfce-launch >/dev/null <<'SCRIPT'
+#!/bin/sh
+set -eu
+export DISPLAY=:77 XDG_RUNTIME_DIR=/run/workbench-desktop
+DBUS_SESSION_BUS_ADDRESS=$(cat "$XDG_RUNTIME_DIR/session-bus")
+export DBUS_SESSION_BUS_ADDRESS
+exec "$@"
+SCRIPT
+  sudo tee /usr/local/libexec/workbench-focus-browser >/dev/null <<'SCRIPT'
+#!/bin/sh
+set -eu
+window=$(xdotool search --class '^Chromium$' | head -n 1)
+test -n "$window"
+exec xdotool windowactivate "$window"
+SCRIPT
+  sudo chmod 0755 /usr/local/libexec/workbench-xfce-session /usr/local/libexec/workbench-xfce-launch /usr/local/libexec/workbench-focus-browser
+  sudo tee /usr/local/share/applications/chromium.desktop >/dev/null <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=Chromium
+Icon=chromium
+Categories=Network;WebBrowser;
+Exec=/usr/local/libexec/workbench-focus-browser
+DESKTOP
+  sudo tee /etc/systemd/system/browser-window-manager.service >/dev/null <<'UNIT'
+[Unit]
+Description=XFCE desktop session
+Requires=browser-display.service
+After=browser-display.service
+PartOf=browser-display.service
+[Service]
+User=cage
+WorkingDirectory=/home/cage
+Environment=HOME=/home/cage DISPLAY=:77 XDG_RUNTIME_DIR=/run/workbench-desktop XDG_CURRENT_DESKTOP=XFCE
+EnvironmentFile=/etc/workbench/environment
+RuntimeDirectory=workbench-desktop
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/dbus-run-session -- /usr/local/libexec/workbench-xfce-session
+Restart=always
+RestartSec=2
+LogNamespace=services
+UNIT
+  sudo install -d -m 0755 /etc/systemd/system/browser-session.service.d
+  printf '%s\n' '[Service]' 'Environment=WORKBENCH_XFCE=1' |
+    sudo tee /etc/systemd/system/browser-session.service.d/xfce.conf >/dev/null
+  sudo install -d -m 0755 /etc/systemd/system/browser-display.service.d
+  sudo tee /etc/systemd/system/browser-display.service.d/xfce.conf >/dev/null <<'UNIT'
+[Service]
+ExecStart=
+ExecStart=/usr/local/libexec/service-log /usr/bin/Xtigervnc :77 -geometry 1440x900 -depth 24 -rfbport 15900 -localhost -nolisten tcp -SecurityTypes VncAuth -PasswordFile /home/cage-browser/.vnc/passwd -AlwaysShared -AcceptSetDesktopSize=0
+UNIT
+fi
 sudo systemctl daemon-reload
 
 if ! grep -q 'WORKBENCH_TERMINAL_PROMPT' /home/cage/.bashrc; then

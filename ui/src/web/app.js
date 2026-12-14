@@ -74,6 +74,11 @@ function render() {
   get("cage-status").textContent = status.account_locked
     ? status.account_exists ? "Аккаунт Cage заблокирован" : "Настройте аккаунт в Cage"
     : status.running ? "Клетка работает" : "Клетка остановлена";
+  get("cage-controls").hidden = !status.account_exists;
+  get("cage-unlock").hidden = !status.account_locked;
+  get("cage-lock").hidden = status.account_locked;
+  get("cage-theme").hidden = status.account_locked;
+  get("cage-theme-label").hidden = status.account_locked;
   const details = [status.runtime, status.version];
   if (status.ready !== null) details.push(status.ready ? "Окружение готово" : "Окружение не готово");
   if (status.network_open !== null) details.push(status.network_paused ? "Сеть на паузе" : status.network_open ? "Сеть открыта" : "Сеть закрыта");
@@ -168,6 +173,40 @@ async function refresh() {
     refreshing = false;
   }
 }
+
+get("cage-unlock").addEventListener("submit", async event => {
+  event.preventDefault();
+  const field = get("cage-password");
+  const password = field.value;
+  field.value = "";
+  try {
+    await request("/api/account/unlock", "POST", { password });
+    await refresh();
+  } catch {
+    notice("Cage не разблокирован. Проверьте пароль и повторите.");
+  }
+});
+get("cage-lock").addEventListener("click", async () => {
+  try {
+    await request("/api/account/lock", "POST", {});
+    showList();
+    await refresh();
+  } catch (error) {
+    notice(error.message);
+  }
+});
+get("cage-theme").addEventListener("change", async event => {
+  const variant = event.target.value;
+  if (!variant) return;
+  try {
+    const { synced } = await request("/api/settings/guest-theme", "POST", { variant });
+    notice(synced ? "Тема передана клетке." : "Тема сохранена. Проверьте синхронизацию в настройках Cage.");
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    event.target.value = "";
+  }
+});
 
 get("new-terminal").addEventListener("submit", async (event) => {
   event.preventDefault();

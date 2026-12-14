@@ -35,10 +35,11 @@ const previousDNSFile = "previous-dns.json"
 var defaultConfig = cage.DefaultConfig
 
 type guestCredentials struct {
-	Token        string  `json:"token"`
-	VNCPassword  string  `json:"-"`
-	DisplayScale float64 `json:"display_scale"`
-	DynamicScale bool    `json:"dynamic_scale"`
+	Token               string  `json:"token"`
+	VNCPassword         string  `json:"-"`
+	DesktopViewPassword string  `json:"desktop_view_password,omitempty"`
+	DisplayScale        float64 `json:"display_scale"`
+	DynamicScale        bool    `json:"dynamic_scale"`
 }
 
 func (s *Server) workspaceLocked() string {

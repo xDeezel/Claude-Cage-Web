@@ -65,6 +65,8 @@ func webHandler(authority, key string, ttl time.Duration, backend backend, files
 	mux.HandleFunc("DELETE /api/terminals/{id}", app.authorized(true, app.closeTerminal))
 	mux.HandleFunc("GET /api/terminals/{id}/stream", app.authorized(false, app.stream))
 	app.registerBrowser(mux, files)
+	app.registerDesktop(mux, files)
+	app.registerAccount(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://"+authority+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
@@ -235,7 +237,7 @@ func backendStatus(err error) int {
 	var refusal workbench.WebOperationError
 	if errors.As(err, &refusal) {
 		switch code := int(refusal); code {
-		case 400, 403, 404, 409, 423, 429, 503:
+		case 400, 403, 404, 409, 413, 423, 429, 503:
 			return code
 		}
 	}

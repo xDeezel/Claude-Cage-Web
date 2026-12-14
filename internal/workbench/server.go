@@ -59,6 +59,7 @@ type Server struct {
 	desktopDisplayUpdate                             func(bool) error
 	mobileDesktopGuestFiles                          func(context.Context, string, string, io.Reader, string) (map[string]any, error)
 	browserViews                                     displayViewDemand
+	webDisplayOwner                                  sync.Mutex
 	desktopStatus                                    desktopStatusCache
 	agentNativeQueue                                 agentNativeQueue
 	clipboardSelections                              clipboardSelections
@@ -586,9 +587,14 @@ func (s *Server) handler() http.Handler {
 		}
 		// The guest scrolls its page by the viewer's distance, outside the
 		// display stream.
-		jsonReply(w, map[string]any{"password": s.credentials.VNCPassword, "display_scale": s.credentials.DisplayScale, "dynamic_scale": s.credentials.DynamicScale, "pixel_wheel": true})
+		jsonReply(w, map[string]any{"password": s.credentials.VNCPassword, "display_scale": s.credentials.DisplayScale, "dynamic_scale": s.credentials.DynamicScale, "pixel_wheel": s.credentials.DesktopViewPassword == "", "desktop_mode": s.credentials.DesktopViewPassword != ""})
 	})
 	mux.HandleFunc("GET /api/vnc", s.vnc)
+	mux.HandleFunc("GET /api/web-desktop/browser-display", s.webBrowserDisplay)
+	mux.HandleFunc("GET /api/web-desktop/display", s.webDesktopDisplay)
+	mux.HandleFunc("POST /api/web-desktop/launch", s.webDesktopLaunch)
+	mux.HandleFunc("GET /api/web-desktop/files/{project}", s.webDesktopFile)
+	mux.HandleFunc("POST /api/web-desktop/files/{project}", s.webDesktopFile)
 	mux.HandleFunc("GET /api/desktop-instances", s.desktopCatalog)
 	mux.HandleFunc("POST /api/desktop-instances", s.newAccountDesktop)
 	mux.HandleFunc("POST /api/desktop-instances/restore-default", s.restoreDefaultDesktop)

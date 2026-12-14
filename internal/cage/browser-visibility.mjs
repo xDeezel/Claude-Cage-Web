@@ -18,17 +18,19 @@ export function targetAfterClose(targets, closed) {
 // Visible guest browser windows always stay fullscreen so Chromium's own
 // tab strip and address bar never appear inside the workbench browser frame.
 export class BrowserVisibility {
-  constructor(cdp, targets, canHide = async () => true, activeTarget = () => "") {
+  constructor(cdp, targets, canHide = async () => true, activeTarget = () => "", desktop = false) {
     this.cdp = cdp;
     this.targets = targets;
     this.canHide = canHide;
     this.activeTarget = activeTarget;
+    this.desktop = desktop;
     this.visible = true;
     this.queue = Promise.resolve();
   }
 
   set(visible) {
     if (typeof visible !== "boolean") throw new Error("Invalid browser visibility");
+    if (this.desktop) return Promise.resolve();
     this.visible = visible;
     return this.sync();
   }
@@ -48,6 +50,7 @@ export class BrowserVisibility {
   activate(targetId) {
     const result = this.queue.catch(() => {}).then(async () => {
       await this.window("Target.activateTarget", { targetId });
+      if (this.desktop) return;
       if (this.visible || !await this.canHide()) {
         const { windowId, bounds } = await this.window("Browser.getWindowForTarget", { targetId });
         await this.ensureFullscreen(windowId, bounds);
@@ -83,6 +86,7 @@ export class BrowserVisibility {
   }
 
   async apply() {
+    if (this.desktop) return;
     const visible = this.visible || !await this.canHide();
     const windows = new Map();
     for (const targetId of this.targets()) {

@@ -104,11 +104,11 @@ replace_once('    clipboardPasteFrom(text) {', '''    // Cage: serialize the cli
         });
     }
 
-    cagePasteText(text) {
-        return this._cageQueueInput(() => this._cagePasteText(text));
+    cagePasteText(text, terminal = false) {
+        return this._cageQueueInput(() => this._cagePasteText(text, terminal));
     }
 
-    _cagePasteText(text) {
+    _cagePasteText(text, terminal = false) {
         return new Promise((resolve, reject) => {
             if (this._rfbConnectionState !== 'connected' || this._viewOnly ||
                 !this._supportsFence ||
@@ -131,21 +131,24 @@ replace_once('    clipboardPasteFrom(text) {', '''    // Cage: serialize the cli
             // answered with this text by noVNC. A guest clipboard watcher may
             // read first: Xvnc then keeps the data and serves the paste itself
             // without asking again, so a provide before Ctrl+V is remembered.
-            this._cagePasteJob = {id, timer, resolve, phase: 'announce', provided: false};
+            this._cagePasteJob = {id, timer, resolve, phase: 'announce', provided: false, terminal};
             this.clipboardPasteFrom(text);
             RFB.messages.clientFence(this._sock, (1 << 31) | 1, id);
         });
     }
 
-    _cagePasteKeys() {
+    _cagePasteKeys(terminal) {
         // Punctuation can commit while Shift is still physically held.
         // Paste with a plain Ctrl+V, then restore the wire modifiers;
         // queued host key releases will follow in their normal order.
         const modifiers = [...(this._cageModifiers || [])];
         for (const [code, sym] of modifiers) this._cageSendKey(sym, code, false);
         this._cageSendKey(0xffe3, 'ControlLeft', true);
-        this._cageSendKey(0x76, 'KeyV', true);
-        this._cageSendKey(0x76, 'KeyV', false);
+        if (terminal) this._cageSendKey(0xffe1, 'ShiftLeft', true);
+        const symbol = terminal ? 0x56 : 0x76;
+        this._cageSendKey(symbol, 'KeyV', true);
+        this._cageSendKey(symbol, 'KeyV', false);
+        if (terminal) this._cageSendKey(0xffe1, 'ShiftLeft', false);
         this._cageSendKey(0xffe3, 'ControlLeft', false);
         for (const [code, sym] of modifiers) this._cageSendKey(sym, code, true);
     }
@@ -223,7 +226,7 @@ replace_once('''        if (!(flags & (1<<31))) {
             if (payload.startsWith('cage-input-')) return true;
             const job = this._cagePasteJob;
             if (job && job.phase === 'announce' && payload === job.id) {
-                this._cagePasteKeys();
+                this._cagePasteKeys(job.terminal);
                 if (job.provided) {
                     // The server already holds the data and answers the
                     // application's read itself: confirm the keys arrived.

@@ -35,23 +35,29 @@ func (s *Server) vnc(w http.ResponseWriter, r *http.Request) {
 		s.streamVNCOverSSH(w, r, "-T", "-W", "127.0.0.1:15900", s.sshTarget())
 		return
 	}
-	environment, err := containerenv.Load(s.profile)
+	remote, err := s.dialContainerDisplay(r.Context())
 	if err != nil {
-		requestError(w, err)
-		return
-	}
-	state, err := environment.State(r.Context())
-	if err != nil || !state.Ready {
-		http.Error(w, "容器画面连接尚未就绪", 409)
-		return
-	}
-	remote, e := (&net.Dialer{Timeout: 6 * time.Second}).DialContext(r.Context(), "tcp", state.VNCAddress)
-	if e != nil {
-		http.Error(w, "画面连接暂时不可用", 502)
+		if err == WebOperationError(http.StatusConflict) {
+			http.Error(w, "容器画面连接尚未就绪", http.StatusConflict)
+		} else {
+			http.Error(w, "画面连接暂时不可用", http.StatusBadGateway)
+		}
 		return
 	}
 	defer remote.Close()
 	s.streamVNC(w, r, remote, remote, func() { _ = remote.Close() })
+}
+
+func (s *Server) dialContainerDisplay(ctx context.Context) (net.Conn, error) {
+	environment, err := containerenv.Load(s.profile)
+	if err != nil {
+		return nil, err
+	}
+	state, err := environment.State(ctx)
+	if err != nil || !state.Ready {
+		return nil, WebOperationError(http.StatusConflict)
+	}
+	return (&net.Dialer{Timeout: 6 * time.Second}).DialContext(ctx, "tcp", state.VNCAddress)
 }
 
 func (s *Server) streamVNCOverSSH(w http.ResponseWriter, r *http.Request, args ...string) {
@@ -80,6 +86,10 @@ func (s *Server) streamVNCOverSSH(w http.ResponseWriter, r *http.Request, args .
 }
 
 func (s *Server) streamVNC(w http.ResponseWriter, r *http.Request, reader io.Reader, writer io.Writer, closeTransport func()) {
+	s.streamVNCWithHandshake(w, r, reader, writer, closeTransport, nil)
+}
+
+func (s *Server) streamVNCWithHandshake(w http.ResponseWriter, r *http.Request, reader io.Reader, writer io.Writer, closeTransport func(), handshake func(*websocket.Conn) error) {
 	var once sync.Once
 	closeRemote := func() { once.Do(closeTransport) }
 	defer closeRemote()
@@ -89,6 +99,17 @@ func (s *Server) streamVNC(w http.ResponseWriter, r *http.Request, reader io.Rea
 	}
 	defer ws.Close()
 	ws.SetReadLimit(4 << 20)
+	if handshake != nil {
+		_ = ws.SetReadDeadline(time.Now().Add(8 * time.Second))
+		_ = ws.SetWriteDeadline(time.Now().Add(8 * time.Second))
+		stop := context.AfterFunc(r.Context(), func() { _ = ws.Close(); closeRemote() })
+		err := handshake(ws)
+		stop()
+		if err != nil {
+			return
+		}
+		_ = ws.SetReadDeadline(time.Time{})
+	}
 	closeStreams := func() { _ = ws.Close(); closeRemote() }
 	stop := context.AfterFunc(r.Context(), closeStreams)
 	done := make(chan struct{})

@@ -20,6 +20,6 @@ export default defineConfig({
   build: {
     outDir: "../_output/web-client",
     emptyOutDir: true,
-    rolldownOptions: { input: { app: "web-app.html", login: "web-login.html", browser: "web-browser.html" } },
+    rolldownOptions: { input: { app: "web-app.html", login: "web-login.html", browser: "web-browser.html", desktop: "web-desktop.html" } },
   },
 });

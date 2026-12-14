@@ -25,7 +25,8 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 const config = JSON.parse(
   readFileSync("/etc/workbench/browser-control.json", "utf8"),
 );
-const displayScale = config.display_scale === 1.5 ? 1.5 : 2;
+const desktop = process.env.WORKBENCH_XFCE === "1";
+const displayScale = desktop ? 1 : config.display_scale === 1.5 ? 1.5 : 2;
 const themeFile = "/home/cage-browser/theme.json";
 let browserTheme = "";
 try {
@@ -33,7 +34,7 @@ try {
   if (saved === "light" || saved === "dark") browserTheme = saved;
 } catch {}
 // Started before Chromium, which then opens at this density.
-const displaySettings = createDisplaySettings({ file: "/home/cage-browser/.cache/display/xsettings.conf", initial: displayScale, initialTheme: browserTheme });
+const displaySettings = createDisplaySettings({ file: "/home/cage-browser/.cache/display/xsettings.conf", initial: displayScale, initialTheme: browserTheme, available: !desktop && existsSync("/usr/bin/xsettingsd") });
 process.on("exit", () => displaySettings.close());
 const selectionFile = "/home/cage-browser/workbench-state.json";
 const homepageFile = "/home/cage-browser/homepage.json";
@@ -84,7 +85,7 @@ const flags = [
   "--disable-blink-features=AutomationControlled",
   // Kiosk mode blocks Chromium's DevTools UI, including F12. Ordinary
   // fullscreen keeps the guest browser chrome hidden while allowing inspection.
-  "--start-fullscreen",
+  ...(desktop ? [] : ["--start-fullscreen"]),
   "--no-first-run",
   "--restore-last-session",
   "--no-default-browser-check",
@@ -92,7 +93,7 @@ const flags = [
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
   "--disable-session-crashed-bubble",
   "--window-size=1440,900",
-  ...(displaySettings.available ? [] : [`--force-device-scale-factor=${displayScale}`]),
+  ...(desktop || displaySettings.available ? [] : [`--force-device-scale-factor=${displayScale}`]),
   // The languages offered to websites come from the profile preferences
   // written before this service starts.
   `--lang=${process.env.BROWSER_LANG || "en-US"}`,
@@ -135,7 +136,7 @@ const browserWheel = new BrowserWheel({
   pointer: pointerProbe,
   activity: displayActivity,
   target: async () => {
-    if (!ready || !targets.has(activeId) || splitView || inspectors.size || !visibility.visible) return null;
+    if (desktop || !ready || !targets.has(activeId) || splitView || inspectors.size || !visibility.visible) return null;
     return session(activeId).catch(() => null);
   },
 });
@@ -153,7 +154,7 @@ function canHideBrowser() {
   browserVNCViewers = false;
   return true;
 }
-const visibility = new BrowserVisibility(cdp, () => [...targets.keys()], canHideBrowser, () => activeId);
+const visibility = new BrowserVisibility(cdp, () => [...targets.keys()], canHideBrowser, () => activeId, desktop);
 let checkingBrowserViewers = false;
 setInterval(() => {
   if (!ready || visibility.visible || checkingBrowserViewers) return;

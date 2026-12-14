@@ -1,5 +1,7 @@
 # Claude Cage Web
 
+[Рабочий стол XFCE в облачной клетке](web-desktop.md) использует тот же дисплей и профиль Chromium.
+
 ## Аудит upstream
 
 В начале работы `main` форка и `main` [Lee-xeo/Claude-Cage](https://github.com/Lee-xeo/Claude-Cage) указывали на `3031b31bc410fdef974c0a7015a67b7d25223a7d`. Выводы ниже относятся к этому снимку. [MIT](../LICENSE), [NOTICE](../NOTICE) и [уведомления о сторонних лицензиях](../THIRD_PARTY_LICENSES) сохраняются.
